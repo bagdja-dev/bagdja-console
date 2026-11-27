@@ -101,12 +101,6 @@ const menuItems: MenuItem[] = [
         icon: Package,
         href: '/applications/owned',
       },
-      {
-        id: 'apps-subscribed',
-        label: 'Subscribed Apps',
-        icon: List,
-        href: '/applications/subscribed',
-      },
     ],
   },
   {
