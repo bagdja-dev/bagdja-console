@@ -3,9 +3,9 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import AppUsersGrid from "./AppUsersGrid";
 import {
   getClientApps,
-  getAppUsers,
   updateOAuthRedirectUris,
   getUserById,
 } from "@/lib/api";
@@ -45,7 +45,6 @@ import type {
   ApiError,
   Product,
   Plan,
-  AppUser,
   CreateProductRequest,
   UpdateProductRequest,
   CreatePlanRequest,
@@ -287,9 +286,6 @@ export default function AppDetailPage() {
   }, [app, setTopbarContent]);
 
   // Users state
-  const [appUsers, setAppUsers] = useState<AppUser[]>([]);
-  const [usersLoading, setUsersLoading] = useState(false);
-  const [usersError, setUsersError] = useState<string | null>(null);
 
   // Products state
   const [products, setProducts] = useState<Product[]>([]);
@@ -772,28 +768,6 @@ export default function AppDetailPage() {
       fetchApp();
     }
   }, [appId]);
-
-  // Fetch users when users tab is active
-  useEffect(() => {
-    const fetchUsers = async () => {
-      if (activeTab !== "users" || !app?.id) return;
-
-      try {
-        setUsersLoading(true);
-        setUsersError(null);
-        const data = await getAppUsers(app.id);
-        setAppUsers(data);
-      } catch (err) {
-        const apiError = err as ApiError;
-        setUsersError(apiError.message || "Failed to fetch users");
-        console.error("Failed to fetch users:", err);
-      } finally {
-        setUsersLoading(false);
-      }
-    };
-
-    fetchUsers();
-  }, [activeTab, app?.id]);
 
   // Fetch products when product tab is active
   useEffect(() => {
@@ -1964,104 +1938,9 @@ export default function AppDetailPage() {
       {/* Tab Content */}
       <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] h-[calc(100vh-158px)] overflow-y-auto scrollbar-thin">
         {/* Users Tab */}
-        {activeTab === "users" && (
-          <div className="p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-                  Registered Users
-                </h2>
-                <p className="text-sm text-[var(--text-secondary)] mt-1">
-                  Users who have transacted with this application
-                </p>
-              </div>
-            </div>
-
-            {usersLoading ? (
-              <div className="flex items-center justify-center py-12">
-                <div className="text-[var(--text-secondary)]">
-                  Loading users...
-                </div>
-              </div>
-            ) : usersError ? (
-              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
-                <p className="text-[var(--text-danger)]">{usersError}</p>
-              </div>
-            ) : appUsers.length === 0 ? (
-              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center">
-                <p className="text-[var(--text-secondary)]">
-                  No users found. Users will appear here after they make
-                  transactions with this app.
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-[var(--border-default)]">
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Name
-                      </th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Email
-                      </th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Joined Date
-                      </th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Last Activity
-                      </th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Transactions
-                      </th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-[var(--text-secondary)]">
-                        Status
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border-default)]">
-                    {appUsers.map((user) => (
-                      <tr
-                        key={user.id}
-                        onClick={() =>
-                          router.push(
-                            `/applications/owned/${app.id}/users/${user.id}`,
-                          )
-                        }
-                        className="hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                      >
-                        <td className="py-3 px-4 text-sm text-[var(--text-primary)]">
-                          {user.name || user.username}
-                        </td>
-                        <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">
-                          {user.email}
-                        </td>
-                        <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">
-                          {formatDate(user.joinedDate)}
-                        </td>
-                        <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">
-                          {formatDate(user.lastActivity)}
-                        </td>
-                        <td className="py-3 px-4 text-sm text-[var(--text-secondary)]">
-                          {user.transactionCount}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2 py-1 rounded text-xs font-medium ${
-                              user.status === "Active"
-                                ? "bg-green-500/10 text-green-600"
-                                : "bg-gray-500/10 text-gray-600"
-                            }`}
-                          >
-                            {user.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+        {activeTab === "users" && app?.id && (
+          <div className="h-full p-4 sm:p-6 flex flex-col">
+            <AppUsersGrid appId={app.id} />
           </div>
         )}
 

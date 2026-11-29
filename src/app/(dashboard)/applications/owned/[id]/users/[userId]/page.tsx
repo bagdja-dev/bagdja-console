@@ -3,14 +3,24 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { getUserById } from '@/lib/api';
-import type { User, ApiError } from '@/types';
-import { ArrowLeft, User as UserIcon, Mail, Calendar, Loader2, UserX } from 'lucide-react';
+import { getAppUser, getUserById } from '@/lib/api';
+import type { AppUser, User, ApiError } from '@/types';
+import {
+  ArrowLeft,
+  User as UserIcon,
+  Mail,
+  Calendar,
+  Loader2,
+  UserX,
+  LogIn,
+  History,
+  Hash,
+} from 'lucide-react';
 
 /**
- * Detail user sebuah App milik org. Saldo & transaksi Piece (BP) dihapus
- * bersama sistem Piece (core-service-flag-removal-plan.md P5.5); data login
- * user ke App ini menyusul (lihat plan P5, fitur daftar user App).
+ * Detail user sebuah App milik org: profil user + riwayat login ke App ini
+ * (bagdja-auth GET /auth/client-apps/:id/users/:userId). Saldo & transaksi
+ * Piece (BP) dihapus bersama sistem Piece (P5.5).
  */
 export default function UserDetailPage() {
   const params = useParams();
@@ -18,16 +28,23 @@ export default function UserDetailPage() {
   const userId = params?.userId as string;
 
   const [user, setUser] = useState<User | null>(null);
+  const [appUser, setAppUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !appId) return;
     const fetchUser = async () => {
       try {
         setLoading(true);
         setError(null);
-        setUser(await getUserById(userId));
+        const [profile, activity] = await Promise.all([
+          getUserById(userId),
+          // 404 = user belum pernah login ke App ini; profil tetap tampil.
+          getAppUser(appId, userId).catch(() => null),
+        ]);
+        setUser(profile);
+        setAppUser(activity);
       } catch (err) {
         const apiError = err as ApiError;
         setError(apiError.message || 'Failed to fetch data');
@@ -36,7 +53,7 @@ export default function UserDetailPage() {
       }
     };
     fetchUser();
-  }, [userId]);
+  }, [appId, userId]);
 
   const formatDate = (date: string | Date) => {
     const dateObj = typeof date === 'string' ? new Date(date) : date;
@@ -88,8 +105,8 @@ export default function UserDetailPage() {
       )}
 
       {/* Header Section */}
-      <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-6">
-        <div className="flex items-start gap-6">
+      <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-6">
+        <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-6">
           {/* Avatar */}
           <div className="flex-shrink-0">
             {!user ? (
@@ -162,6 +179,75 @@ export default function UserDetailPage() {
           </div>
         </div>
       </div>
+
+      {/* Aktivitas di App ini */}
+      {user && (
+        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 sm:p-6">
+          <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">
+            Aktivitas di App ini
+          </h2>
+          {!appUser ? (
+            <p className="text-sm text-[var(--text-secondary)]">
+              User ini belum pernah login ke aplikasi ini lewat Bagdja Login.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <ActivityStat
+                icon={<History className="h-4 w-4" />}
+                label="Login terakhir"
+                value={formatDate(appUser.lastLoginAt)}
+              />
+              <ActivityStat
+                icon={<LogIn className="h-4 w-4" />}
+                label="Login pertama"
+                value={formatDate(appUser.firstLoginAt)}
+              />
+              <ActivityStat
+                icon={<Hash className="h-4 w-4" />}
+                label="Jumlah login"
+                value={appUser.loginCount.toLocaleString()}
+              />
+              <ActivityStat
+                icon={<Calendar className="h-4 w-4" />}
+                label="Status"
+                value={
+                  <span
+                    className={`px-2 py-1 rounded text-xs font-medium ${
+                      appUser.status === 'Active'
+                        ? 'bg-green-500/10 text-green-600'
+                        : 'bg-gray-500/10 text-gray-600'
+                    }`}
+                  >
+                    {appUser.status === 'Active'
+                      ? 'Active (≤ 30 hari)'
+                      : 'Inactive (> 30 hari)'}
+                  </span>
+                }
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActivityStat({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-[var(--border-default)] p-4">
+      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] mb-2">
+        {icon}
+        {label}
+      </div>
+      <div className="text-sm font-medium text-[var(--text-primary)]">{value}</div>
     </div>
   );
 }

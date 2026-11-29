@@ -431,16 +431,36 @@ export interface Subscription {
   updatedAt: Date;
 }
 
-// App User Types (Response from API)
+// App User Types — user yang pernah login ke App lewat OAuth
+// (bagdja-auth GET /auth/client-apps/:id/users, sumber view v_client_app_user)
+export type AppUserStatus = "Active" | "Inactive";
+
 export interface AppUser {
   id: string;
   email: string;
   username: string;
-  name?: string;
-  joinedDate: Date;
-  lastActivity: Date;
-  status: "Active" | "Inactive";
-  transactionCount: number;
+  name: string | null;
+  profilePicture: string | null;
+  authProvider: string | null;
+  firstLoginAt: string;
+  lastLoginAt: string;
+  loginCount: number;
+  /** Active bila login terakhir dalam 30 hari */
+  status: AppUserStatus;
+}
+
+export interface AppUserListResponse {
+  data: AppUser[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export interface AppUserListParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  status?: AppUserStatus;
 }
 
 export interface Notification {
