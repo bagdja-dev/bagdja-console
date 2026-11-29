@@ -20,6 +20,8 @@ import type {
   UpdateClientAppRequest,
   CreateClientAppRequest,
   AppUser,
+  AppUserListParams,
+  AppUserListResponse,
   Notification,
 } from '@/types';
 
@@ -262,10 +264,32 @@ export async function regenerateAppSecret(clientAppId: string): Promise<{ app_se
 }
 
 /**
- * Get all users who have transacted with a specific app
+ * User yang pernah login ke App (lewat OAuth), terbaru di atas.
+ * Hanya anggota aktif org pemilik App.
  */
-export async function getAppUsers(appId: string): Promise<AppUser[]> {
-  return apiRequest<AppUser[]>(`/auth/client-apps/${appId}/users`);
+export async function getAppUsers(
+  appId: string,
+  params: AppUserListParams = {},
+): Promise<AppUserListResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.limit) query.set('limit', String(params.limit));
+  if (params.search?.trim()) query.set('search', params.search.trim());
+  if (params.status) query.set('status', params.status);
+  const qs = query.toString();
+  const res = await apiRequest<AppUserListResponse | AppUser[]>(
+    `/auth/client-apps/${appId}/users${qs ? `?${qs}` : ''}`,
+  );
+  // auth lama mengembalikan array kosong; jaga-jaga selama urutan deploy.
+  if (Array.isArray(res)) {
+    return { data: res, total: res.length, page: 1, limit: res.length };
+  }
+  return res;
+}
+
+/** Riwayat login satu user ke App; 404 bila user belum pernah login. */
+export async function getAppUser(appId: string, userId: string): Promise<AppUser> {
+  return apiRequest<AppUser>(`/auth/client-apps/${appId}/users/${userId}`);
 }
 
 /**
