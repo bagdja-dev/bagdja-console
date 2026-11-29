@@ -81,7 +81,6 @@ import {
   Key,
   Copy,
   Check,
-  Coins,
   Activity,
   Shield,
   CheckCircle,
@@ -117,7 +116,6 @@ import DisputeActionModal, {
 } from "@/components/DisputeActionModal";
 import PlanModal from "@/components/PlanModal";
 import LicenseModal from "@/components/LicenseModal";
-import DistributePieceModal from "@/components/DistributePieceModal";
 import EventRegisterModal from "@/components/EventRegisterModal";
 import EventSubscribeModal from "@/components/EventSubscribeModal";
 import MessageTemplateModal from "@/components/MessageTemplateModal";
@@ -292,8 +290,6 @@ export default function AppDetailPage() {
   const [appUsers, setAppUsers] = useState<AppUser[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
-  const [distributePieceModalOpen, setDistributePieceModalOpen] =
-    useState(false);
 
   // Products state
   const [products, setProducts] = useState<Product[]>([]);
@@ -1979,13 +1975,6 @@ export default function AppDetailPage() {
                   Users who have transacted with this application
                 </p>
               </div>
-              <button
-                onClick={() => setDistributePieceModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-[var(--action-primary)] text-white rounded-lg hover:opacity-90 transition-opacity text-sm font-medium"
-              >
-                <Coins className="h-4 w-4" />
-                Distribute BP
-              </button>
             </div>
 
             {usersLoading ? (
@@ -4642,19 +4631,6 @@ export default function AppDetailPage() {
           onSubmit={handleLicenseSubmit}
           license={editingLicense}
           appId={app.appId}
-        />
-      )}
-
-      {/* Distribute BP Modal */}
-      {app && (
-        <DistributePieceModal
-          isOpen={distributePieceModalOpen}
-          onClose={() => setDistributePieceModalOpen(false)}
-          users={appUsers}
-          appId={app.id}
-          onSuccess={() => {
-            // Optionally refresh users or show success message
-          }}
         />
       )}
 
