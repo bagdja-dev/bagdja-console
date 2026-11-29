@@ -10,9 +10,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { decryptState } from '@/lib/oauth';
 
-const LOGIN_URL = process.env.NEXT_PUBLIC_LOGIN_URL || 'https://bagdja-login.local';
+const AUTH_API = process.env.NEXT_PUBLIC_AUTH_API || 'https://auth.bagdja.com';
 const SESSION_ENCRYPTION_KEY = process.env.SESSION_ENCRYPTION_KEY || '';
-const OAUTH_CLIENT_SECRET = process.env.OAUTH_CLIENT_SECRET || '';
 const NEXT_PUBLIC_CLIENT_ID =
   process.env.NEXT_PUBLIC_CLIENT_ID ||
   process.env.NEXT_PUBLIC_CLIENT_APP_ID ||
@@ -81,9 +80,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     // Extract path from state
     const redirectPath = statePayload.path || '/dashboard';
 
-    // Exchange authorization code for access token
-    // Call bagdja-login /oauth/token endpoint
-    const tokenResponse = await fetch(`${LOGIN_URL}/oauth/token`, {
+    // Tukar code → access token langsung ke bagdja-auth (sama dengan app lain).
+    // Public client + PKCE S256: tidak ada client_secret.
+    const tokenResponse = await fetch(`${AUTH_API}/oauth/token`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -94,15 +93,18 @@ export async function POST(request: NextRequest): Promise<Response> {
         code_verifier: body.code_verifier,
         redirect_uri: redirectUri,
         client_id: NEXT_PUBLIC_CLIENT_ID,
-        client_secret: OAUTH_CLIENT_SECRET,
       }),
     });
 
     if (!tokenResponse.ok) {
-      const error = await tokenResponse.json();
+      const error = await tokenResponse.json().catch(() => ({}));
       console.error('Token exchange failed:', error);
+      // Format error NestJS bagdja-auth: { message, error, statusCode }.
+      const message = Array.isArray(error.message)
+        ? error.message.join(', ')
+        : error.message || error.error;
       return NextResponse.json(
-        { error: error.error || 'Token exchange failed' },
+        { error: message || 'Token exchange failed' },
         { status: tokenResponse.status }
       );
     }
