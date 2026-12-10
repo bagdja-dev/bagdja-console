@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AppUsersGrid from "./AppUsersGrid";
+import KnowledgeTab from "./knowledge/KnowledgeTab";
 import {
   getClientApps,
   updateOAuthRedirectUris,
@@ -91,6 +92,7 @@ import {
   Link2,
   X,
   Terminal,
+  Library,
   ExternalLink,
   XCircle,
   AlertTriangle,
@@ -125,6 +127,7 @@ import AppPayoutChannelsCard from "@/components/AppPayoutChannelsCard";
 import PartnerAllocationLimitsCard from "@/components/PartnerAllocationLimitsCard";
 import TenantPartnersModal from "@/components/TenantPartnersModal";
 import { useLayout } from "@/context/LayoutContext";
+import { useOrganizationPermissions } from "@/lib/use-organization-permissions";
 import { generateCurl } from "@/lib/utils";
 import {
   listAppEventContracts,
@@ -169,6 +172,7 @@ type TabType =
   | "events"
   | "messaging"
   | "payment"
+  | "knowledge"
   | "logs"
   | "settings";
 type EventSubTab = "broadcast" | "subscribe" | "requests" | "log";
@@ -217,6 +221,8 @@ export default function AppDetailPage() {
   const headerRef = useRef<HTMLDivElement>(null);
 
   const [app, setApp] = useState<ClientApp | null>(null);
+  const { hasOrgPermission } = useOrganizationPermissions();
+  const canViewKnowledge = hasOrgPermission(app?.orgId, "knowledge.documents.view");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>("users");
@@ -1906,6 +1912,21 @@ export default function AppDetailPage() {
               Payment
             </div>
           </button>
+          {canViewKnowledge && (
+          <button
+            onClick={() => setActiveTab("knowledge")}
+            className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+              activeTab === "knowledge"
+                ? "border-[var(--action-primary)] text-[var(--action-primary)]"
+                : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Library className="h-4 w-4" />
+              Knowledge
+            </div>
+          </button>
+          )}
           <button
             onClick={() => setActiveTab("logs")}
             className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
@@ -4349,6 +4370,11 @@ export default function AppDetailPage() {
         )}
 
         {/* Logs Tab */}
+        {/* Knowledge Tab */}
+        {activeTab === "knowledge" && canViewKnowledge && app?.appId && app?.orgId && (
+          <KnowledgeTab orgId={app.orgId} appId={app.appId} />
+        )}
+
         {activeTab === "logs" && (
           <div className="p-6 h-full flex flex-col">
             <DataGrid
