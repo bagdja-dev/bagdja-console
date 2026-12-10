@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, FileText, MessageSquare } from "lucide-react";
+import { BarChart3, FileText, MessageCircle, MessageSquare } from "lucide-react";
 import AlertModal, { type AlertType } from "@/components/AlertModal";
 import type { AppScope } from "@/lib/console-user-api";
 import {
@@ -11,10 +11,12 @@ import {
   type KnowledgeUsage,
 } from "@/lib/knowledge-console-api";
 import { useOrganizationPermissions } from "@/lib/use-organization-permissions";
+import DailyUsageChart from "./DailyUsageChart";
 import DocumentsPanel from "./DocumentsPanel";
 import PlaygroundPanel from "./PlaygroundPanel";
+import WidgetsPanel from "./WidgetsPanel";
 
-type SubTab = "documents" | "playground" | "usage";
+type SubTab = "documents" | "playground" | "widgets" | "usage";
 
 function errorText(error: unknown): string {
   if (error && typeof error === "object" && "message" in error)
@@ -29,7 +31,7 @@ function formatBytes(bytes: number): string {
 
 /**
  * Applications › Owned › [App] › Knowledge (plan/knowledge-service/overview.md §10): the app's own documents, a
- * playground to try questions, and usage against the plan limits. Widget settings arrive in Fase 2.
+ * playground to try questions, chat widgets for the app's websites, and usage against the plan limits.
  */
 export default function KnowledgeTab({
   orgId,
@@ -42,6 +44,7 @@ export default function KnowledgeTab({
   const { hasOrgPermission } = useOrganizationPermissions();
   const canManage = hasOrgPermission(orgId, "knowledge.documents.manage");
   const canViewUsage = hasOrgPermission(orgId, "knowledge.usage.view");
+  const canManageWidgets = hasOrgPermission(orgId, "knowledge.widgets.manage");
 
   const [subTab, setSubTab] = useState<SubTab>("documents");
   const [folders, setFolders] = useState<KnowledgeFolderNode[]>([]);
@@ -127,6 +130,12 @@ export default function KnowledgeTab({
       visible: true,
     },
     {
+      id: "widgets",
+      label: "Widget",
+      icon: <MessageCircle className="h-4 w-4" />,
+      visible: canManageWidgets,
+    },
+    {
       id: "usage",
       label: "Pemakaian",
       icon: <BarChart3 className="h-4 w-4" />,
@@ -183,7 +192,21 @@ export default function KnowledgeTab({
           {subTab === "playground" && (
             <PlaygroundPanel scope={scope} folders={folders} />
           )}
-          {subTab === "usage" && <UsageCards usage={usage} />}
+          {subTab === "widgets" && (
+            <WidgetsPanel
+              scope={scope}
+              folders={folders}
+              canManage={canManageWidgets}
+              onError={onError}
+              onInfo={onInfo}
+            />
+          )}
+          {subTab === "usage" && (
+            <div className="space-y-4">
+              <UsageCards usage={usage} />
+              <DailyUsageChart scope={scope} />
+            </div>
+          )}
         </div>
       )}
 
@@ -257,8 +280,7 @@ function UsageCards({ usage }: { usage: KnowledgeUsage | null }) {
       <p className="text-xs text-[var(--text-secondary)]">
         Paket: {usage.limits.tier}. Batas upload langsung{" "}
         {formatBytes(usage.limits.maxUploadBytes)}, upload besar hingga{" "}
-        {formatBytes(usage.limits.maxDirectUploadBytes)}. Grafik harian menyusul
-        bersama widget (Fase 2).
+        {formatBytes(usage.limits.maxDirectUploadBytes)}.
       </p>
     </div>
   );

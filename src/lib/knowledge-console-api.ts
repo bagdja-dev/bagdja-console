@@ -3,9 +3,9 @@
  * `/v1/console/apps/:appId/knowledge/*` (plan/knowledge-service/overview.md §10).
  *
  * Dijaga USER: Bearer + header `x-organization-id` = org pemilik App.
- * Permission: knowledge.documents.view / .manage, knowledge.usage.view.
+ * Permission: knowledge.documents.view / .manage, knowledge.widgets.manage, knowledge.usage.view.
  * Tipe di sini sama persis dengan DTO knowledge-service
- * (src/folders/dto, src/documents/dto, src/ask/dto, src/limits/dto).
+ * (src/folders/dto, src/documents/dto, src/ask/dto, src/limits/dto, src/widgets/dto).
  */
 
 import { requireAccessToken } from "./auth";
@@ -126,6 +126,80 @@ export interface KnowledgeUsage {
     maxUploadBytes: number;
     maxDirectUploadBytes: number;
   };
+}
+
+export interface DailyUsageItem {
+  /** YYYY-MM-DD, Asia/Jakarta. */
+  date: string;
+  total: number;
+  api: number;
+  widget: number;
+  console: number;
+  tokens: number;
+}
+
+export type WidgetLanguage = "id" | "en";
+export type WidgetPosition = "bottom-right" | "bottom-left";
+export type WidgetMode = "light" | "dark" | "auto";
+
+export interface WidgetTheme {
+  title: string | null;
+  primaryColor: string | null;
+  position: WidgetPosition;
+  avatarUrl: string | null;
+  mode: WidgetMode;
+}
+
+/** WidgetKeyResponseDto. */
+export interface WidgetKey {
+  id: number;
+  orgId: string;
+  appId: string;
+  publicKey: string;
+  name: string;
+  externalRef: string | null;
+  metadata: Record<string, unknown> | null;
+  folderIds: number[];
+  includeSubfolders: boolean;
+  allowedOrigins: string[];
+  rateLimitPerMinute: number;
+  dailyQuota: number;
+  systemPrompt: string | null;
+  language: WidgetLanguage;
+  welcomeMessage: string | null;
+  suggestedQuestions: string[];
+  fallbackMessage: string | null;
+  theme: WidgetTheme;
+  isActive: boolean;
+  asksToday: number;
+  snippet: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** CreateWidgetKeyDto (PATCH takes any subset). */
+export interface WidgetKeyInput {
+  name: string;
+  folderIds: number[];
+  includeSubfolders?: boolean;
+  allowedOrigins: string[];
+  rateLimitPerMinute?: number;
+  dailyQuota?: number;
+  systemPrompt?: string | null;
+  language?: WidgetLanguage;
+  welcomeMessage?: string | null;
+  suggestedQuestions?: string[] | null;
+  fallbackMessage?: string | null;
+  theme?: {
+    title?: string;
+    primaryColor?: string;
+    position?: WidgetPosition;
+    avatarUrl?: string;
+    mode?: WidgetMode;
+  } | null;
+  externalRef?: string | null;
+  metadata?: Record<string, unknown> | null;
+  isActive?: boolean;
 }
 
 /** Same set the service accepts; the real type is checked from the file content. */
@@ -264,6 +338,61 @@ export function getDocumentDownloadUrl(
 
 export function getKnowledgeUsage(scope: AppScope): Promise<KnowledgeUsage> {
   return request<KnowledgeUsage>(scope, "/usage", { method: "GET" });
+}
+
+export async function getDailyUsage(
+  scope: AppScope,
+  days = 30,
+): Promise<DailyUsageItem[]> {
+  const result = await request<{ items: DailyUsageItem[] }>(
+    scope,
+    `/usage/daily?days=${days}`,
+    { method: "GET" },
+  );
+  return result.items;
+}
+
+// ─── Widgets ─────────────────────────────────────────────────────────────
+
+export async function listWidgetKeys(scope: AppScope): Promise<WidgetKey[]> {
+  const result = await request<{ items: WidgetKey[] }>(scope, "/widget-keys", {
+    method: "GET",
+  });
+  return result.items;
+}
+
+export function createWidgetKey(
+  scope: AppScope,
+  input: WidgetKeyInput,
+): Promise<WidgetKey> {
+  return request<WidgetKey>(scope, "/widget-keys", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateWidgetKey(
+  scope: AppScope,
+  id: number,
+  input: Partial<WidgetKeyInput>,
+): Promise<WidgetKey> {
+  return request<WidgetKey>(scope, `/widget-keys/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function rotateWidgetKey(scope: AppScope, id: number): Promise<WidgetKey> {
+  return request<WidgetKey>(scope, `/widget-keys/${id}/rotate`, {
+    method: "POST",
+  });
+}
+
+export function deleteWidgetKey(
+  scope: AppScope,
+  id: number,
+): Promise<{ deleted: boolean }> {
+  return request(scope, `/widget-keys/${id}`, { method: "DELETE" });
 }
 
 const MIME_BY_EXTENSION: Record<string, string> = {

@@ -39,7 +39,10 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  /** The message list scrolls itself; scrollIntoView would also scroll the page and its parents. */
+  const listRef = useRef<HTMLDivElement>(null);
+  /** Follow new tokens only while the user is at (or near) the bottom of the list. */
+  const stickToBottom = useRef(true);
   const nextId = useRef(1);
 
   // Default scope: every root folder.
@@ -50,7 +53,8 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
   }, [folders]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const list = listRef.current;
+    if (list && stickToBottom.current) list.scrollTop = list.scrollHeight;
   }, [turns]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -71,6 +75,7 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
   const send = async () => {
     const text = question.trim();
     if (!text || busy || checked.size === 0) return;
+    stickToBottom.current = true;
     const history = turns
       .filter((turn) => !turn.error && turn.content)
       .slice(-6)
@@ -198,7 +203,15 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+        <div
+          ref={listRef}
+          onScroll={(event) => {
+            const list = event.currentTarget;
+            stickToBottom.current =
+              list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+          }}
+          className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-4"
+        >
           {turns.length === 0 && (
             <p className="py-10 text-center text-sm text-[var(--text-secondary)]">
               Tanyakan sesuatu dari dokumen di folder yang dipilih. Jawaban
@@ -264,7 +277,6 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
               )}
             </div>
           ))}
-          <div ref={bottomRef} />
         </div>
 
         <form
