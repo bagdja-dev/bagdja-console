@@ -22,6 +22,7 @@ import {
   Activity,
   Truck,
   ArrowDownLeft,
+  BrainCircuit,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip } from './Tooltip';
@@ -194,6 +195,13 @@ const menuItems: MenuItem[] = [
         icon: Server,
         href: '/infrastructure/storage-credentials',
         requiredPermissions: ['console.infra.storage-credentials.view'],
+      },
+      {
+        id: 'infra-knowledge-config',
+        label: 'Knowledge Config',
+        icon: BrainCircuit,
+        href: '/infrastructure/knowledge-config',
+        requiredPermissions: ['console.infra.llm-config.view'],
       },
       {
         id: 'infra-logs',
