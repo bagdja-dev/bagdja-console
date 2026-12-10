@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import KnowledgeWidget from "@/components/KnowledgeWidget";
 
 export const metadata: Metadata = {
   title: "Bagdja Console",
@@ -20,6 +21,7 @@ export default function RootLayout({
         className="antialiased"
       >
         {children}
+        <KnowledgeWidget />
       </body>
     </html>
   );
