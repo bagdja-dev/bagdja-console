@@ -245,6 +245,8 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
                   <details className="rounded-lg border border-[var(--border-default)] px-3 py-2 text-xs">
                     <summary className="cursor-pointer text-[var(--text-secondary)]">
                       {turn.sources.length} sumber
+                      {turn.sources.some((source) => source.cited) &&
+                        ` · ${turn.sources.filter((source) => source.cited).length} dikutip`}
                     </summary>
                     <ol className="mt-2 space-y-2">
                       {turn.sources.map((source, index) => (
@@ -254,6 +256,11 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
                             <span className="font-normal text-[var(--text-secondary)]">
                               · skor {source.score.toFixed(3)}
                             </span>
+                            {source.cited && (
+                              <span className="ml-1 rounded bg-[var(--action-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                dikutip
+                              </span>
+                            )}
                           </p>
                           <p className="mt-0.5 line-clamp-3 text-[var(--text-secondary)]">
                             {source.excerpt}

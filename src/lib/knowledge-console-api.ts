@@ -102,6 +102,8 @@ export interface AskSource {
   chunkIndex: number;
   score: number;
   excerpt: string;
+  /** True when the answer cited this source with an [n] marker. */
+  cited: boolean;
 }
 
 export interface AskMetrics {
@@ -171,6 +173,8 @@ export interface WidgetKey {
   fallbackMessage: string | null;
   theme: WidgetTheme;
   isActive: boolean;
+  /** Whether visitors see the "Sumber:" list under an answer. */
+  showSources: boolean;
   asksToday: number;
   snippet: string;
   createdAt: string;
@@ -200,6 +204,7 @@ export interface WidgetKeyInput {
   externalRef?: string | null;
   metadata?: Record<string, unknown> | null;
   isActive?: boolean;
+  showSources?: boolean;
 }
 
 /** Same set the service accepts; the real type is checked from the file content. */

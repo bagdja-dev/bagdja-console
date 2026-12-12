@@ -48,6 +48,7 @@ type FormState = {
   isActive: boolean;
   folderIds: Set<number>;
   includeSubfolders: boolean;
+  showSources: boolean;
   allowedOrigins: string;
   rateLimitPerMinute: string;
   dailyQuota: string;
@@ -73,6 +74,7 @@ function emptyForm(folders: KnowledgeFolderNode[]): FormState {
     isActive: true,
     folderIds: new Set(folders.map((folder) => folder.id)),
     includeSubfolders: true,
+    showSources: true,
     allowedOrigins: defaultOrigins(),
     rateLimitPerMinute: "20",
     dailyQuota: "500",
@@ -95,6 +97,7 @@ function formFrom(widget: WidgetKey): FormState {
     isActive: widget.isActive,
     folderIds: new Set(widget.folderIds),
     includeSubfolders: widget.includeSubfolders,
+    showSources: widget.showSources,
     allowedOrigins: widget.allowedOrigins.join("\n"),
     rateLimitPerMinute: String(widget.rateLimitPerMinute),
     dailyQuota: String(widget.dailyQuota),
@@ -152,6 +155,7 @@ function toInput(form: FormState): { input?: WidgetKeyInput; error?: string } {
       isActive: form.isActive,
       folderIds: [...form.folderIds],
       includeSubfolders: form.includeSubfolders,
+      showSources: form.showSources,
       allowedOrigins: origins,
       rateLimitPerMinute: rate,
       dailyQuota: quota,
@@ -611,6 +615,15 @@ function WidgetEditor({
                 className="h-4 w-4 accent-[var(--action-primary)]"
               />
               Sertakan subfolder
+            </label>
+            <label className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={form.showSources}
+                onChange={(event) => set("showSources", event.target.checked)}
+                className="h-4 w-4 accent-[var(--action-primary)]"
+              />
+              Tampilkan sumber di bawah jawaban (hanya dokumen yang benar-benar dikutip)
             </label>
           </Section>
 

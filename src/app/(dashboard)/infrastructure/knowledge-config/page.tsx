@@ -5,6 +5,7 @@ import {
   BrainCircuit,
   CheckCircle2,
   Edit2,
+  Gauge,
   MessageSquareText,
   Plus,
   ScanSearch,
@@ -23,6 +24,7 @@ import KnowledgeModelModal, {
 } from "@/components/KnowledgeModelModal";
 import ConfirmModal from "@/components/ConfirmModal";
 import EffectiveLlmConfigPanel from "@/components/EffectiveLlmConfigPanel";
+import KnowledgeLimitsPanel from "@/components/KnowledgeLimitsPanel";
 import AlertModal, { type AlertType } from "@/components/AlertModal";
 import { useLayout } from "@/context/LayoutContext";
 import {
@@ -56,6 +58,11 @@ const SCOPE_LABEL: Record<LlmConfiguration["scope"], string> = {
   org: "Organisasi",
   app: "App",
 };
+
+/** Model tabs edit one section of llm_configuration; "limits" edits knowledge_limit_configuration. */
+type PageTab = KnowledgeModelSection | "limits";
+
+const LIMITS_TITLE = "Batas Pemakaian";
 
 const TABS: Array<{
   key: KnowledgeModelSection;
@@ -128,7 +135,9 @@ function hasSection(row: LlmConfiguration, section: KnowledgeModelSection) {
 type DeleteTarget = { row: LlmConfiguration; section: KnowledgeModelSection };
 
 export default function KnowledgeConfigPage() {
-  const [tab, setTab] = useState<KnowledgeModelSection>("chat");
+  const [pageTab, setPageTab] = useState<PageTab>("chat");
+  // Model tabs only; while "limits" is open the model grid is not rendered.
+  const tab: KnowledgeModelSection = pageTab === "limits" ? "chat" : pageTab;
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [modal, setModal] = useState<{
     open: boolean;
@@ -170,7 +179,7 @@ export default function KnowledgeConfigPage() {
                   Knowledge Config
                 </h1>
                 <p className="text-[10px] text-[var(--text-secondary)]">
-                  LLM & embedding knowledge-service
+                  Model & batas knowledge-service
                 </p>
               </div>
             </div>
@@ -461,60 +470,73 @@ export default function KnowledgeConfigPage() {
           Knowledge Config
         </h1>
         <p className="mt-2 text-sm sm:text-base text-[var(--text-secondary)]">
-          Model untuk knowledge-service. Level Default berlaku untuk semua App;
-          override per organisasi atau per App bila perlu. API key disimpan
-          terenkripsi dan tidak pernah ditampilkan.
+          Model dan batas pemakaian knowledge-service. Level Default berlaku
+          untuk semua App; override per organisasi atau per App bila perlu. API
+          key disimpan terenkripsi dan tidak pernah ditampilkan.
         </p>
       </div>
 
       <div className="border-b border-[var(--border-default)] overflow-x-auto">
         <nav className="flex gap-6 min-w-max" aria-label="Knowledge Config">
-          {TABS.map(({ key, icon: Icon }) => (
+          {[
+            ...TABS.map(({ key, icon }) => ({
+              key: key as PageTab,
+              icon,
+              title: SECTION_TITLE[key],
+            })),
+            { key: "limits" as PageTab, icon: Gauge, title: LIMITS_TITLE },
+          ].map(({ key, icon: Icon, title }) => (
             <button
               key={key}
               type="button"
-              onClick={() => setTab(key)}
+              onClick={() => setPageTab(key)}
               className={`pb-3 px-1 border-b-2 font-medium text-sm transition-colors ${
-                tab === key
+                pageTab === key
                   ? "border-[var(--action-primary)] text-[var(--action-primary)]"
                   : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <span className="flex items-center gap-2">
                 <Icon className="h-4 w-4" />
-                {SECTION_TITLE[key]}
+                {title}
               </span>
             </button>
           ))}
         </nav>
       </div>
 
-      <div className="bg-[var(--bg-surface)] rounded-lg border border-[var(--border-default)] shadow-sm overflow-y-auto p-3 sm:p-5 h-[calc(100vh-180px)]">
-        <DataGrid
-          key={tab}
-          title={SECTION_TITLE[tab]}
-          description={`${activeTab.description}. Default → organisasi → App.`}
-          columns={columns}
-          actions={actions}
-          fetchData={fetchData}
-          filterFields={filters}
-          refreshTrigger={refreshTrigger}
-          emptyState={{
-            title: `Belum ada ${SECTION_TITLE[tab]}`,
-            description:
-              tab === "chat"
-                ? "Isi level Default lebih dulu: tanpa itu tanya-jawab menjawab 503."
-                : "Isi level Default lebih dulu: tanpa itu ingest dokumen dan tanya-jawab menjawab 503.",
-            icon: (
-              <BrainCircuit className="w-12 h-12 text-[var(--text-secondary)] opacity-20" />
-            ),
-          }}
-          fullHeight
-          isScrollable
-        />
-      </div>
+      {pageTab === "limits" ? (
+        <KnowledgeLimitsPanel />
+      ) : (
+        <>
+          <div className="bg-[var(--bg-surface)] rounded-lg border border-[var(--border-default)] shadow-sm overflow-y-auto p-3 sm:p-5 h-[calc(100vh-180px)]">
+            <DataGrid
+              key={tab}
+              title={SECTION_TITLE[tab]}
+              description={`${activeTab.description}. Default → organisasi → App.`}
+              columns={columns}
+              actions={actions}
+              fetchData={fetchData}
+              filterFields={filters}
+              refreshTrigger={refreshTrigger}
+              emptyState={{
+                title: `Belum ada ${SECTION_TITLE[tab]}`,
+                description:
+                  tab === "chat"
+                    ? "Isi level Default lebih dulu: tanpa itu tanya-jawab menjawab 503."
+                    : "Isi level Default lebih dulu: tanpa itu ingest dokumen dan tanya-jawab menjawab 503.",
+                icon: (
+                  <BrainCircuit className="w-12 h-12 text-[var(--text-secondary)] opacity-20" />
+                ),
+              }}
+              fullHeight
+              isScrollable
+            />
+          </div>
 
-      <EffectiveLlmConfigPanel />
+          <EffectiveLlmConfigPanel />
+        </>
+      )}
 
       <KnowledgeModelModal
         isOpen={modal.open}
