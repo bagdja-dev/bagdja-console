@@ -4,6 +4,7 @@
  *
  * Dijaga USER: Bearer + header `x-organization-id` = org pemilik App.
  * Permission: knowledge.documents.view / .manage, knowledge.widgets.manage, knowledge.usage.view.
+ * Integrasi API (koleksi & endpoint) ada di knowledge-api-integrations-api.ts.
  * Tipe di sini sama persis dengan DTO knowledge-service
  * (src/folders/dto, src/documents/dto, src/ask/dto, src/limits/dto, src/widgets/dto).
  */
@@ -93,7 +94,33 @@ export interface AskInput {
   topK?: number;
   history?: AskHistoryTurn[];
   systemPrompt?: string;
+  /** Integrasi API collections the model may call for live data (max 3 calls per question). */
+  apiCollectionIds?: number[];
+  /** Tenant for context parameters; never seen by the model. */
+  context?: { externalRef?: string };
 }
+
+/** AskToolSourceDto: one live-data call made for the answer. */
+export interface AskToolSource {
+  toolName: string;
+  title: string;
+  kind: "api" | "mcp";
+  groupName: string;
+  ok: boolean;
+  fetchedAt: string;
+  durationMs: number;
+  /** Start of the data the model received (max 500 chars), after response_fields. */
+  excerpt: string;
+  cited: boolean;
+}
+
+export type ToolStatus = "running" | "ok" | "error";
+
+export type ToolsSkipped =
+  | "model_without_tools"
+  | "daily_limit"
+  | "selection_failed"
+  | null;
 
 export interface AskSource {
   documentId: number;
@@ -114,6 +141,10 @@ export interface AskMetrics {
   inputTokens: number | null;
   outputTokens: number | null;
   topScore: number | null;
+  toolCallCount: number;
+  toolErrorCount: number;
+  toolMs: number;
+  toolsSkipped: ToolsSkipped;
 }
 
 export interface KnowledgeUsage {
@@ -163,6 +194,8 @@ export interface WidgetKey {
   metadata: Record<string, unknown> | null;
   folderIds: number[];
   includeSubfolders: boolean;
+  /** Integrasi API collections; the widget uses only their public_safe endpoints. */
+  apiCollectionIds: number[];
   allowedOrigins: string[];
   rateLimitPerMinute: number;
   dailyQuota: number;
@@ -186,6 +219,7 @@ export interface WidgetKeyInput {
   name: string;
   folderIds: number[];
   includeSubfolders?: boolean;
+  apiCollectionIds?: number[];
   allowedOrigins: string[];
   rateLimitPerMinute?: number;
   dailyQuota?: number;
@@ -474,10 +508,15 @@ export type AskStreamHandlers = {
   onToken: (token: string) => void;
   onDone: (metrics: AskMetrics) => void;
   onError: (message: string) => void;
+  /** Live tool calls: running → ok / error, before the first token. */
+  onTool?: (event: { name: string; title: string; status: ToolStatus }) => void;
+  onToolSources?: (toolSources: AskToolSource[]) => void;
 };
 
 type AskStreamEvent =
   | { type: "sources"; data: AskSource[] }
+  | { type: "tool"; name: string; title: string; status: ToolStatus }
+  | { type: "tool_sources"; data: AskToolSource[] }
   | { type: "token"; data: string }
   | { type: "done"; metrics: AskMetrics }
   | { type: "error"; message: string };
@@ -548,7 +587,10 @@ export async function askStream(
       if (event.type === "sources") handlers.onSources(event.data);
       else if (event.type === "token") handlers.onToken(event.data);
       else if (event.type === "done") handlers.onDone(event.metrics);
-      else handlers.onError(event.message);
+      else if (event.type === "tool") handlers.onTool?.(event);
+      else if (event.type === "tool_sources") handlers.onToolSources?.(event.data);
+      else if (event.type === "error") handlers.onError(event.message);
+      // Unknown event types come from a newer service: ignored, never shown as an error.
     }
   }
 }

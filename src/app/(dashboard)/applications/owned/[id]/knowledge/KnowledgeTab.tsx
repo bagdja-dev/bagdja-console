@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, FileText, MessageCircle, MessageSquare } from "lucide-react";
+import { BarChart3, FileText, MessageCircle, MessageSquare, Plug } from "lucide-react";
 import AlertModal, { type AlertType } from "@/components/AlertModal";
 import type { AppScope } from "@/lib/console-user-api";
 import {
@@ -11,12 +11,13 @@ import {
   type KnowledgeUsage,
 } from "@/lib/knowledge-console-api";
 import { useOrganizationPermissions } from "@/lib/use-organization-permissions";
+import ApiIntegrationsPanel from "./ApiIntegrationsPanel";
 import DailyUsageChart from "./DailyUsageChart";
 import DocumentsPanel from "./DocumentsPanel";
 import PlaygroundPanel from "./PlaygroundPanel";
 import WidgetsPanel from "./WidgetsPanel";
 
-type SubTab = "documents" | "playground" | "widgets" | "usage";
+type SubTab = "documents" | "playground" | "widgets" | "api" | "usage";
 
 function errorText(error: unknown): string {
   if (error && typeof error === "object" && "message" in error)
@@ -45,6 +46,9 @@ export default function KnowledgeTab({
   const canManage = hasOrgPermission(orgId, "knowledge.documents.manage");
   const canViewUsage = hasOrgPermission(orgId, "knowledge.usage.view");
   const canManageWidgets = hasOrgPermission(orgId, "knowledge.widgets.manage");
+  // Integrasi API (Fase 6.A): its own tab, like every later integration type (D29).
+  const canViewApi = hasOrgPermission(orgId, "knowledge.api.view");
+  const canManageApi = hasOrgPermission(orgId, "knowledge.api.manage");
 
   const [subTab, setSubTab] = useState<SubTab>("documents");
   const [folders, setFolders] = useState<KnowledgeFolderNode[]>([]);
@@ -136,6 +140,12 @@ export default function KnowledgeTab({
       visible: canManageWidgets,
     },
     {
+      id: "api",
+      label: "Integrasi API",
+      icon: <Plug className="h-4 w-4" />,
+      visible: canViewApi || canManageApi,
+    },
+    {
       id: "usage",
       label: "Pemakaian",
       icon: <BarChart3 className="h-4 w-4" />,
@@ -190,13 +200,26 @@ export default function KnowledgeTab({
             />
           )}
           {subTab === "playground" && (
-            <PlaygroundPanel scope={scope} folders={folders} />
+            <PlaygroundPanel
+              scope={scope}
+              folders={folders}
+              canUseApi={canViewApi || canManageApi}
+            />
           )}
           {subTab === "widgets" && (
             <WidgetsPanel
               scope={scope}
               folders={folders}
               canManage={canManageWidgets}
+              canUseApi={canViewApi || canManageApi}
+              onError={onError}
+              onInfo={onInfo}
+            />
+          )}
+          {subTab === "api" && (
+            <ApiIntegrationsPanel
+              scope={scope}
+              canManage={canManageApi}
               onError={onError}
               onInfo={onInfo}
             />

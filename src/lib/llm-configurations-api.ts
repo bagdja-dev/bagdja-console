@@ -52,6 +52,8 @@ export interface ChatSectionInput {
   model: string;
   maxTokens?: number;
   extraBody?: Record<string, unknown>;
+  /** The model supports function calling; needed for live tools (Integrasi API). */
+  supportsTools?: boolean;
 }
 
 export interface EmbedSectionInput {
@@ -89,6 +91,7 @@ export interface ChatSection {
   model: string;
   maxTokens: number | null;
   extraBody: Record<string, unknown> | null;
+  supportsTools: boolean;
   apiKeySet: boolean;
   apiKeyLast4: string | null;
 }

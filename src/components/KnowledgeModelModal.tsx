@@ -48,6 +48,7 @@ type ChatForm = {
   model: string;
   maxTokens: string;
   extraBody: string;
+  supportsTools: boolean;
 };
 
 type EmbedForm = {
@@ -69,6 +70,7 @@ const EMPTY_CHAT: ChatForm = {
   model: "",
   maxTokens: "",
   extraBody: "",
+  supportsTools: false,
 };
 
 const EMPTY_EMBED: EmbedForm = {
@@ -129,6 +131,7 @@ function toChatInput(form: ChatForm): ChatSectionInput {
     ...(form.clearApiKey ? { clearApiKey: true } : {}),
     ...(form.maxTokens.trim() ? { maxTokens: Number(form.maxTokens) } : {}),
     ...(extraBody ? { extraBody } : {}),
+    supportsTools: form.supportsTools,
   };
 }
 
@@ -157,6 +160,7 @@ function chatFormOf(row: LlmConfiguration | null): ChatForm {
     model: c.model,
     maxTokens: c.maxTokens ? String(c.maxTokens) : "",
     extraBody: c.extraBody ? JSON.stringify(c.extraBody, null, 2) : "",
+    supportsTools: c.supportsTools ?? false,
   };
 }
 
@@ -494,6 +498,24 @@ export default function KnowledgeModelModal({
                     className="w-full px-4 py-2 border rounded-lg font-mono text-xs bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)] focus:outline-none focus:ring-2 focus:ring-[var(--action-primary)]"
                   />
                 </div>
+                <label className="md:col-span-2 flex items-start gap-2 text-sm text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={chat.supportsTools}
+                    onChange={(e) =>
+                      setChat((p) => ({ ...p, supportsTools: e.target.checked }))
+                    }
+                    disabled={busy}
+                    className="mt-0.5 h-4 w-4 accent-[var(--action-primary)]"
+                  />
+                  <span>
+                    Model mendukung tools (function calling)
+                    <span className="block text-xs text-[var(--text-secondary)]">
+                      Wajib untuk Integrasi API. Tanpa centang ini, koleksi API
+                      yang dipilih diabaikan dan jawaban hanya dari dokumen.
+                    </span>
+                  </span>
+                </label>
               </div>
             </section>
           ) : (
