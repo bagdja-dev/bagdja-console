@@ -22,6 +22,10 @@ export interface LimitConfiguration {
   maxFolders: number | null;
   maxStorageMb: number | null;
   maxAsksPerDay: number | null;
+  /** Integrasi API / Koneksi MCP / panggilan tool per hari (Fase 6); 0 = fitur mati. */
+  maxApiCollections: number | null;
+  maxMcpConnections: number | null;
+  maxToolCallsPerDay: number | null;
   /** Kredit "Didukung Bagdja" di widget; null = warisi. */
   showBranding: boolean | null;
   isActive: boolean;
@@ -39,6 +43,9 @@ export interface CreateLimitConfigurationInput {
   maxFolders?: number | null;
   maxStorageMb?: number | null;
   maxAsksPerDay?: number | null;
+  maxApiCollections?: number | null;
+  maxMcpConnections?: number | null;
+  maxToolCallsPerDay?: number | null;
   showBranding?: boolean | null;
   isActive?: boolean;
 }
@@ -50,6 +57,9 @@ export interface UpdateLimitConfigurationInput {
   maxFolders?: number | null;
   maxStorageMb?: number | null;
   maxAsksPerDay?: number | null;
+  maxApiCollections?: number | null;
+  maxMcpConnections?: number | null;
+  maxToolCallsPerDay?: number | null;
   showBranding?: boolean | null;
   isActive?: boolean;
 }
@@ -68,12 +78,18 @@ export interface EffectiveLimits {
   maxFolders: number;
   maxStorageMb: number;
   maxAsksPerDay: number;
+  maxApiCollections: number;
+  maxMcpConnections: number;
+  maxToolCallsPerDay: number;
   showBranding: boolean;
   sources: {
     maxDocuments: LimitSource;
     maxFolders: LimitSource;
     maxStorageMb: LimitSource;
     maxAsksPerDay: LimitSource;
+    maxApiCollections: LimitSource;
+    maxMcpConnections: LimitSource;
+    maxToolCallsPerDay: LimitSource;
     showBranding: LimitSource;
   };
   usage: {

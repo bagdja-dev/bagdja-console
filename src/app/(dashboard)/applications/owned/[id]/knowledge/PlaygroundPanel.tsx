@@ -8,15 +8,30 @@ import {
   askStream,
   type AskMetrics,
   type AskSource,
+  type AskToolSource,
   type KnowledgeFolderNode,
+  type ToolStatus,
+  type ToolsSkipped,
 } from "@/lib/knowledge-console-api";
+import ApiCollectionChecklist from "./ApiCollectionChecklist";
+import McpConnectionChecklist from "./McpConnectionChecklist";
 import FolderTree from "./FolderTree";
+
+const SKIPPED_TEXT: Record<Exclude<ToolsSkipped, null>, string> = {
+  model_without_tools:
+    "Koleksi API dilewati: model chat belum ditandai mendukung tools (Infrastructure › Knowledge Config).",
+  daily_limit: "Koleksi API dilewati: batas panggilan tool hari ini sudah habis.",
+  selection_failed: "Koleksi API dilewati: langkah pemilihan tool gagal, jawaban hanya dari dokumen.",
+};
 
 type ChatTurn = {
   id: number;
   role: "user" | "assistant";
   content: string;
   sources?: AskSource[];
+  toolSources?: AskToolSource[];
+  /** Live tool calls while the answer is prepared. */
+  tools?: Array<{ name: string; title: string; status: ToolStatus }>;
   metrics?: AskMetrics;
   error?: string;
   streaming?: boolean;
@@ -28,11 +43,21 @@ function errorText(error: unknown): string {
   return "Terjadi kesalahan";
 }
 
-type Props = { scope: AppScope; folders: KnowledgeFolderNode[] };
+type Props = {
+  scope: AppScope;
+  folders: KnowledgeFolderNode[];
+  /** knowledge.api.view: show the "Koleksi API" group. */
+  canUseApi?: boolean;
+  /** knowledge.mcp.view: show the "Koneksi MCP" group. */
+  canUseMcp?: boolean;
+};
 
 /** Console playground: ask the app's documents within a chosen folder scope (channel 'console'). */
-export default function PlaygroundPanel({ scope, folders }: Props) {
+export default function PlaygroundPanel({ scope, folders, canUseApi = false, canUseMcp = false }: Props) {
   const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [apiCollectionIds, setApiCollectionIds] = useState<Set<number>>(new Set());
+  const [mcpConnectionIds, setMcpConnectionIds] = useState<Set<number>>(new Set());
+  const [externalRef, setExternalRef] = useState("");
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
   const [systemPrompt, setSystemPrompt] = useState("");
   const [question, setQuestion] = useState("");
@@ -105,10 +130,22 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
           includeSubfolders,
           history,
           ...(systemPrompt.trim() ? { systemPrompt: systemPrompt.trim() } : {}),
+          ...(apiCollectionIds.size > 0 ? { apiCollectionIds: [...apiCollectionIds] } : {}),
+          ...(mcpConnectionIds.size > 0 ? { mcpConnectionIds: [...mcpConnectionIds] } : {}),
+          ...(apiCollectionIds.size + mcpConnectionIds.size > 0 && externalRef.trim()
+            ? { context: { externalRef: externalRef.trim() } }
+            : {}),
         },
         {
           onSources: (sources) =>
             updateAssistant(assistantId, (turn) => ({ ...turn, sources })),
+          onTool: (event) =>
+            updateAssistant(assistantId, (turn) => {
+              const tools = (turn.tools ?? []).filter((tool) => tool.name !== event.name);
+              return { ...turn, tools: [...tools, event] };
+            }),
+          onToolSources: (toolSources) =>
+            updateAssistant(assistantId, (turn) => ({ ...turn, toolSources })),
           onToken: (token) =>
             updateAssistant(assistantId, (turn) => ({
               ...turn,
@@ -185,6 +222,40 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
               className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
             />
           </div>
+          {canUseApi && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Koleksi API (data hidup)
+              </p>
+              <ApiCollectionChecklist
+                scope={scope}
+                checkedIds={apiCollectionIds}
+                onChange={setApiCollectionIds}
+              />
+            </div>
+          )}
+          {canUseMcp && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Koneksi MCP (data hidup)
+              </p>
+              <McpConnectionChecklist
+                scope={scope}
+                checkedIds={mcpConnectionIds}
+                onChange={setMcpConnectionIds}
+              />
+            </div>
+          )}
+          {apiCollectionIds.size + mcpConnectionIds.size > 0 && (
+            <input
+              value={externalRef}
+              onChange={(e) => setExternalRef(e.target.value)}
+              maxLength={200}
+              placeholder="externalRef tenant (opsional)"
+              title="Mengisi parameter Tenant / klaim external_ref MCP dan membatasi ke integrasi tenant ini"
+              className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
+            />
+          )}
         </div>
       </aside>
 
@@ -236,6 +307,15 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
                       : "bg-[var(--bg-hover)] text-[var(--text-primary)]"
                   }`}
                 >
+                  {!turn.content &&
+                    turn.streaming &&
+                    turn.tools?.map((tool) => (
+                      <span key={tool.name} className="block text-xs text-[var(--text-secondary)]">
+                        {tool.status === "running" ? "Memeriksa" : tool.status === "ok" ? "✓" : "✗"}{" "}
+                        {tool.title}
+                        {tool.status === "running" ? "…" : ""}
+                      </span>
+                    ))}
                   {turn.content || (turn.streaming ? "…" : "")}
                   {turn.error && (
                     <span className="block text-red-600">{turn.error}</span>
@@ -270,12 +350,56 @@ export default function PlaygroundPanel({ scope, folders }: Props) {
                     </ol>
                   </details>
                 )}
+                {turn.toolSources && turn.toolSources.length > 0 && (
+                  <details className="rounded-lg border border-[var(--border-default)] px-3 py-2 text-xs">
+                    <summary className="cursor-pointer text-[var(--text-secondary)]">
+                      {turn.toolSources.length} data hidup
+                      {turn.toolSources.some((source) => source.cited) &&
+                        ` · ${turn.toolSources.filter((source) => source.cited).length} dikutip`}
+                    </summary>
+                    <ol className="mt-2 space-y-2">
+                      {turn.toolSources.map((source, index) => (
+                        <li key={`${source.toolName}-${index}`}>
+                          <p className="font-medium text-[var(--text-primary)]">
+                            [{(turn.sources?.length ?? 0) + index + 1}] {source.title}{" "}
+                            <span className="font-normal text-[var(--text-secondary)]">
+                              · {source.groupName} · {source.durationMs} ms
+                            </span>
+                            {!source.ok && (
+                              <span className="ml-1 rounded bg-red-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-red-600">
+                                gagal
+                              </span>
+                            )}
+                            {source.cited && (
+                              <span className="ml-1 rounded bg-[var(--action-primary)] px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                dikutip
+                              </span>
+                            )}
+                          </p>
+                          <p className="font-mono text-[10px] text-[var(--text-secondary)]">
+                            {source.toolName}
+                          </p>
+                          <pre className="mt-0.5 whitespace-pre-wrap break-all text-[var(--text-secondary)]">
+                            {source.excerpt}
+                          </pre>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
+                {turn.metrics?.toolsSkipped && (
+                  <p className="text-[10px] text-amber-600">
+                    {SKIPPED_TEXT[turn.metrics.toolsSkipped]}
+                  </p>
+                )}
                 {turn.metrics && (
                   <p className="text-[10px] text-[var(--text-secondary)]">
                     {turn.metrics.chatModel} · cari {turn.metrics.retrievalMs}{" "}
                     ms · jawab {turn.metrics.generationMs} ms
                     {turn.metrics.inputTokens !== null &&
                       ` · ${turn.metrics.inputTokens}/${turn.metrics.outputTokens ?? 0} token`}
+                    {turn.metrics.toolCallCount > 0 &&
+                      ` · ${turn.metrics.toolCallCount} panggilan tool (${turn.metrics.toolMs} ms)`}
                   </p>
                 )}
               </div>

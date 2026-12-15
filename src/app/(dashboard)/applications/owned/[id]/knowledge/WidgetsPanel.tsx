@@ -31,6 +31,8 @@ import {
   type WidgetMode,
   type WidgetPosition,
 } from "@/lib/knowledge-console-api";
+import ApiCollectionChecklist from "./ApiCollectionChecklist";
+import McpConnectionChecklist from "./McpConnectionChecklist";
 import FolderTree, { flattenFolders } from "./FolderTree";
 
 function errorText(error: unknown): string {
@@ -48,6 +50,8 @@ type FormState = {
   isActive: boolean;
   folderIds: Set<number>;
   includeSubfolders: boolean;
+  apiCollectionIds: Set<number>;
+  mcpConnectionIds: Set<number>;
   showSources: boolean;
   allowedOrigins: string;
   rateLimitPerMinute: string;
@@ -74,6 +78,8 @@ function emptyForm(folders: KnowledgeFolderNode[]): FormState {
     isActive: true,
     folderIds: new Set(folders.map((folder) => folder.id)),
     includeSubfolders: true,
+    apiCollectionIds: new Set(),
+    mcpConnectionIds: new Set(),
     showSources: true,
     allowedOrigins: defaultOrigins(),
     rateLimitPerMinute: "20",
@@ -97,6 +103,8 @@ function formFrom(widget: WidgetKey): FormState {
     isActive: widget.isActive,
     folderIds: new Set(widget.folderIds),
     includeSubfolders: widget.includeSubfolders,
+    apiCollectionIds: new Set(widget.apiCollectionIds ?? []),
+    mcpConnectionIds: new Set(widget.mcpConnectionIds ?? []),
     showSources: widget.showSources,
     allowedOrigins: widget.allowedOrigins.join("\n"),
     rateLimitPerMinute: String(widget.rateLimitPerMinute),
@@ -122,7 +130,11 @@ function lines(value: string): string[] {
 }
 
 /** Client-side checks mirror the service's DTO; the service stays the authority. */
-function toInput(form: FormState): { input?: WidgetKeyInput; error?: string } {
+function toInput(
+  form: FormState,
+  canUseApi: boolean,
+  canUseMcp: boolean,
+): { input?: WidgetKeyInput; error?: string } {
   const name = form.name.trim();
   if (!name) return { error: "Nama widget wajib diisi." };
   if (form.folderIds.size === 0)
@@ -155,6 +167,9 @@ function toInput(form: FormState): { input?: WidgetKeyInput; error?: string } {
       isActive: form.isActive,
       folderIds: [...form.folderIds],
       includeSubfolders: form.includeSubfolders,
+      // Without knowledge.api.view the group is hidden: leave the stored selection untouched.
+      ...(canUseApi ? { apiCollectionIds: [...form.apiCollectionIds] } : {}),
+      ...(canUseMcp ? { mcpConnectionIds: [...form.mcpConnectionIds] } : {}),
       showSources: form.showSources,
       allowedOrigins: origins,
       rateLimitPerMinute: rate,
@@ -179,6 +194,10 @@ type Props = {
   scope: AppScope;
   folders: KnowledgeFolderNode[];
   canManage: boolean;
+  /** knowledge.api.view: show the "Koleksi API" group in the editor. */
+  canUseApi?: boolean;
+  /** knowledge.mcp.view: show the "Koneksi MCP" group in the editor. */
+  canUseMcp?: boolean;
   onError: (title: string, message: string) => void;
   onInfo: (title: string, message: string) => void;
 };
@@ -191,6 +210,8 @@ export default function WidgetsPanel({
   scope,
   folders,
   canManage,
+  canUseApi = false,
+  canUseMcp = false,
   onError,
   onInfo,
 }: Props) {
@@ -240,6 +261,8 @@ export default function WidgetsPanel({
       <WidgetEditor
         scope={scope}
         folders={folders}
+        canUseApi={canUseApi}
+        canUseMcp={canUseMcp}
         widget={editing === "new" ? null : editing}
         onBack={() => setEditing(null)}
         onSaved={(widget, created) => {
@@ -434,6 +457,16 @@ function WidgetCard({
           <p className="truncate text-xs text-[var(--text-secondary)]" title={folderNames.join(", ")}>
             Folder: {folderNames.join(", ")}
           </p>
+          {(widget.apiCollectionIds?.length ?? 0) > 0 && (
+            <p className="truncate text-xs text-[var(--text-secondary)]">
+              Koleksi API: {widget.apiCollectionIds.length}
+            </p>
+          )}
+          {(widget.mcpConnectionIds?.length ?? 0) > 0 && (
+            <p className="truncate text-xs text-[var(--text-secondary)]">
+              Koneksi MCP: {widget.mcpConnectionIds.length}
+            </p>
+          )}
           <p className="truncate text-xs text-[var(--text-secondary)]" title={widget.allowedOrigins.join(", ")}>
             Origin: {widget.allowedOrigins.join(", ")}
           </p>
@@ -503,6 +536,8 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 function WidgetEditor({
   scope,
   folders,
+  canUseApi,
+  canUseMcp,
   widget,
   onBack,
   onSaved,
@@ -510,6 +545,8 @@ function WidgetEditor({
 }: {
   scope: AppScope;
   folders: KnowledgeFolderNode[];
+  canUseApi: boolean;
+  canUseMcp: boolean;
   widget: WidgetKey | null;
   onBack: () => void;
   onSaved: (widget: WidgetKey, created: boolean) => void;
@@ -537,7 +574,7 @@ function WidgetEditor({
     });
 
   const save = async () => {
-    const { input, error } = toInput(form);
+    const { input, error } = toInput(form, canUseApi, canUseMcp);
     if (!input) {
       setFormError(error ?? "Periksa isian.");
       return;
@@ -623,9 +660,39 @@ function WidgetEditor({
                 onChange={(event) => set("showSources", event.target.checked)}
                 className="h-4 w-4 accent-[var(--action-primary)]"
               />
-              Tampilkan sumber di bawah jawaban (hanya dokumen yang benar-benar dikutip)
+              Tampilkan sumber di bawah jawaban (hanya yang benar-benar dikutip, termasuk cuplikan data hidup)
             </label>
           </Section>
+
+          {canUseApi && (
+            <Section
+              title="Koleksi API (data hidup)"
+              hint="AI boleh memanggil endpoint dari koleksi ini saat menjawab. Widget hanya memakai endpoint yang aktif dan ditandai Aman untuk publik."
+            >
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--border-default)] p-2">
+                <ApiCollectionChecklist
+                  scope={scope}
+                  checkedIds={form.apiCollectionIds}
+                  onChange={(next) => set("apiCollectionIds", next)}
+                />
+              </div>
+            </Section>
+          )}
+
+          {canUseMcp && (
+            <Section
+              title="Koneksi MCP (data hidup)"
+              hint="AI boleh memanggil tool dari koneksi ini saat menjawab. Widget hanya memakai tool yang aktif, baca saja, dan ditandai Publik."
+            >
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-[var(--border-default)] p-2">
+                <McpConnectionChecklist
+                  scope={scope}
+                  checkedIds={form.mcpConnectionIds}
+                  onChange={(next) => set("mcpConnectionIds", next)}
+                />
+              </div>
+            </Section>
+          )}
 
           <Section title="Keamanan & batas" hint="Origin console selalu diizinkan untuk preview.">
             <Field

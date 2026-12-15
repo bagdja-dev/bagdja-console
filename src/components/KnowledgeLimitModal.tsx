@@ -9,13 +9,21 @@ import { getAllOrganizations, getAppsByOrgSlug } from "@/lib/api";
 import type { LimitConfiguration } from "@/lib/knowledge-limits-api";
 
 export type LimitKey =
-  "maxDocuments" | "maxFolders" | "maxStorageMb" | "maxAsksPerDay";
+  | "maxDocuments"
+  | "maxFolders"
+  | "maxStorageMb"
+  | "maxAsksPerDay"
+  | "maxApiCollections"
+  | "maxMcpConnections"
+  | "maxToolCallsPerDay";
 
 export const LIMIT_FIELDS: Array<{
   key: LimitKey;
   label: string;
   unit: string;
   help: string;
+  /** Lowest value allowed; 0 switches the feature off. */
+  min?: number;
 }> = [
   {
     key: "maxDocuments",
@@ -40,6 +48,27 @@ export const LIMIT_FIELDS: Array<{
     label: "Maks. pertanyaan / hari",
     unit: "pertanyaan",
     help: "Semua kanal (API, widget, console), dihitung sejak 00:00 WIB",
+  },
+  {
+    key: "maxApiCollections",
+    label: "Maks. koleksi API",
+    unit: "koleksi",
+    help: "Integrasi API per App; 0 = fitur tidak tersedia. App multi-tenant (Website Builder) berbagi angka ini",
+    min: 0,
+  },
+  {
+    key: "maxMcpConnections",
+    label: "Maks. koneksi MCP",
+    unit: "koneksi",
+    help: "Koneksi MCP per App; 0 = fitur tidak tersedia",
+    min: 0,
+  },
+  {
+    key: "maxToolCallsPerDay",
+    label: "Maks. panggilan tool / hari",
+    unit: "panggilan",
+    help: "Panggilan ke API/MCP saat menjawab, sejak 00:00 WIB. Habis = jawaban hanya dari dokumen",
+    min: 0,
   },
 ];
 
@@ -72,6 +101,9 @@ const EMPTY_FORM: LimitForm = {
   maxFolders: { value: "", inherit: true },
   maxStorageMb: { value: "", inherit: true },
   maxAsksPerDay: { value: "", inherit: true },
+  maxApiCollections: { value: "", inherit: true },
+  maxMcpConnections: { value: "", inherit: true },
+  maxToolCallsPerDay: { value: "", inherit: true },
 };
 
 export type KnowledgeLimitSubmit = {
@@ -111,14 +143,21 @@ function formOf(row: LimitConfiguration | null): LimitForm {
     maxFolders: field(row.maxFolders),
     maxStorageMb: field(row.maxStorageMb),
     maxAsksPerDay: field(row.maxAsksPerDay),
+    maxApiCollections: field(row.maxApiCollections),
+    maxMcpConnections: field(row.maxMcpConnections),
+    maxToolCallsPerDay: field(row.maxToolCallsPerDay),
   };
 }
 
 /** Bilangan bulat > 0 dari input; error berbahasa manusia bila tidak valid. */
-function parseLimit(label: string, raw: string): number {
+function parseLimit(label: string, raw: string, min = 1): number {
   const text = raw.trim();
-  if (!/^\d+$/.test(text) || Number(text) < 1) {
-    throw new Error(`${label} harus bilangan bulat lebih dari 0`);
+  if (!/^\d+$/.test(text) || Number(text) < min) {
+    throw new Error(
+      min === 0
+        ? `${label} harus bilangan bulat 0 atau lebih`
+        : `${label} harus bilangan bulat lebih dari 0`,
+    );
   }
   return Number(text);
 }
@@ -227,13 +266,13 @@ export default function KnowledgeLimitModal({
     setIsSubmitting(true);
     try {
       const limits = {} as Record<LimitKey, number | null>;
-      for (const { key, label: fieldLabel } of LIMIT_FIELDS) {
+      for (const { key, label: fieldLabel, min } of LIMIT_FIELDS) {
         const field = form[key];
         // The Default row is the last level: every limit is a number there.
         limits[key] =
           field.inherit && !isDefaultRow
             ? null
-            : parseLimit(fieldLabel, field.value);
+            : parseLimit(fieldLabel, field.value, min);
       }
       if (isDefaultRow && branding === "inherit") {
         throw new Error("Level Default wajib memilih Tampilkan atau Sembunyikan kredit.");
@@ -353,7 +392,7 @@ export default function KnowledgeLimitModal({
           </p>
 
           <section className="rounded-lg border border-[var(--border-default)] divide-y divide-[var(--border-default)]">
-            {LIMIT_FIELDS.map(({ key, label: fieldLabel, unit, help }) => {
+            {LIMIT_FIELDS.map(({ key, label: fieldLabel, unit, help, min }) => {
               const field = form[key];
               const inherited = field.inherit && !isDefaultRow;
               return (
@@ -365,7 +404,7 @@ export default function KnowledgeLimitModal({
                     label={`${fieldLabel} (${unit})`}
                     type="number"
                     inputMode="numeric"
-                    min={1}
+                    min={min ?? 1}
                     step={1}
                     value={inherited ? "" : field.value}
                     onChange={(e) => setField(key, { value: e.target.value })}
