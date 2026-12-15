@@ -4,12 +4,9 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AppUsersGrid from "./AppUsersGrid";
+import ChatTab from "./chat/ChatTab";
 import KnowledgeTab from "./knowledge/KnowledgeTab";
-import {
-  getClientApps,
-  updateOAuthRedirectUris,
-  getUserById,
-} from "@/lib/api";
+import { getClientApps, updateOAuthRedirectUris, getUserById } from "@/lib/api";
 import {
   listDisputedEscrows,
   unfreezeEscrow,
@@ -100,6 +97,7 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   MessageSquareWarning,
+  MessageCircle,
   ShieldOff,
   CheckCircle2,
   RotateCcw,
@@ -172,6 +170,7 @@ type TabType =
   | "events"
   | "messaging"
   | "payment"
+  | "chat"
   | "knowledge"
   | "logs"
   | "settings";
@@ -222,7 +221,14 @@ export default function AppDetailPage() {
 
   const [app, setApp] = useState<ClientApp | null>(null);
   const { hasOrgPermission } = useOrganizationPermissions();
-  const canViewKnowledge = hasOrgPermission(app?.orgId, "knowledge.documents.view");
+  const canViewKnowledge = hasOrgPermission(
+    app?.orgId,
+    "knowledge.documents.view",
+  );
+  const canManageChat = hasOrgPermission(
+    app?.orgId,
+    "chat.admin.widget.manage",
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>("users");
@@ -383,7 +389,8 @@ export default function AppDetailPage() {
   const [refreshTemplatesTrigger, setRefreshTemplatesTrigger] = useState(0);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [channelSetupModalOpen, setChannelSetupModalOpen] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState<MessageTemplate | null>(null);
+  const [editingTemplate, setEditingTemplate] =
+    useState<MessageTemplate | null>(null);
   const [msgLogDetailModalOpen, setMsgLogDetailModalOpen] = useState(false);
   const [selectedMsgLog, setSelectedMsgLog] = useState<MessageLog | null>(null);
 
@@ -624,7 +631,9 @@ export default function AppDetailPage() {
       await setupChannel(app.orgId, app.appId, data);
       await fetchChannelSettings();
     } catch (err) {
-      throw new Error((err as { message?: string })?.message || "Failed to setup channel");
+      throw new Error(
+        (err as { message?: string })?.message || "Failed to setup channel",
+      );
     }
   };
 
@@ -1167,7 +1176,12 @@ export default function AppDetailPage() {
     try {
       if (editingEvent) {
         // Update existing contract
-        await updateAppEventContract(app.orgId, app.appId, editingEvent.id, data);
+        await updateAppEventContract(
+          app.orgId,
+          app.appId,
+          editingEvent.id,
+          data,
+        );
       } else {
         // App otomatis didaftarkan di hub (org = org pemilik App).
         await createAppEventContract(app.orgId, app.appId, data);
@@ -1351,7 +1365,11 @@ export default function AppDetailPage() {
     data: UpdateEscrowProductRequest,
   ) => {
     if (!app || !editingEscrowProduct) return null;
-    const updated = await updateEscrowProduct(app, editingEscrowProduct.id, data);
+    const updated = await updateEscrowProduct(
+      app,
+      editingEscrowProduct.id,
+      data,
+    );
     await refreshEscrowProducts();
     setEditingEscrowProduct(null);
     return updated;
@@ -1913,19 +1931,34 @@ export default function AppDetailPage() {
             </div>
           </button>
           {canViewKnowledge && (
-          <button
-            onClick={() => setActiveTab("knowledge")}
-            className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-              activeTab === "knowledge"
-                ? "border-[var(--action-primary)] text-[var(--action-primary)]"
-                : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <Library className="h-4 w-4" />
-              Knowledge
-            </div>
-          </button>
+            <button
+              onClick={() => setActiveTab("knowledge")}
+              className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                activeTab === "knowledge"
+                  ? "border-[var(--action-primary)] text-[var(--action-primary)]"
+                  : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Library className="h-4 w-4" />
+                Knowledge
+              </div>
+            </button>
+          )}
+          {canManageChat && (
+            <button
+              onClick={() => setActiveTab("chat")}
+              className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                activeTab === "chat"
+                  ? "border-[var(--action-primary)] text-[var(--action-primary)]"
+                  : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <MessageCircle className="h-4 w-4" />
+                Chat
+              </div>
+            </button>
           )}
           <button
             onClick={() => setActiveTab("logs")}
@@ -2297,7 +2330,6 @@ export default function AppDetailPage() {
                 </table>
               </div>
             )}
-
           </div>
         )}
 
@@ -2310,8 +2342,8 @@ export default function AppDetailPage() {
               </h2>
               <p className="mt-1 text-sm text-[var(--text-secondary)]">
                 Bagi hasil ke partner tenant (outlet, driver, penulis, …).
-                Berlaku untuk transaksi escrow maupun pembayaran langsung
-                (mis. produk digital).
+                Berlaku untuk transaksi escrow maupun pembayaran langsung (mis.
+                produk digital).
               </p>
             </div>
 
@@ -3419,7 +3451,11 @@ export default function AppDetailPage() {
                   description="Applications requesting to subscribe to your events."
                   fetchData={(params) =>
                     app?.orgId && app?.appId
-                      ? listAppSubscriptionRequests(app.orgId, app.appId, params)
+                      ? listAppSubscriptionRequests(
+                          app.orgId,
+                          app.appId,
+                          params,
+                        )
                       : Promise.resolve({ data: [], meta: { totalItems: 0 } })
                   }
                   refreshTrigger={refreshContracts}
@@ -3991,7 +4027,10 @@ export default function AppDetailPage() {
                                 ...params,
                                 channelType: activeChannel,
                               })
-                            : Promise.resolve({ data: [], meta: { totalItems: 0 } })
+                            : Promise.resolve({
+                                data: [],
+                                meta: { totalItems: 0 },
+                              })
                         }
                         refreshTrigger={refreshTemplatesTrigger}
                         isScrollable={true}
@@ -4117,7 +4156,10 @@ export default function AppDetailPage() {
                                   channelType: activeChannel,
                                 },
                               })
-                            : Promise.resolve({ data: [], meta: { totalItems: 0 } })
+                            : Promise.resolve({
+                                data: [],
+                                meta: { totalItems: 0 },
+                              })
                         }
                         isScrollable={true}
                         fullHeight={true}
@@ -4296,8 +4338,8 @@ export default function AppDetailPage() {
                   </h2>
                   <p className="text-sm text-[var(--text-secondary)] mt-1">
                     Enable or disable the payment methods your buyers can use at
-                    checkout. Methods here are configured by Bagdja for your app —
-                    you can only turn them off, not add new ones.
+                    checkout. Methods here are configured by Bagdja for your app
+                    — you can only turn them off, not add new ones.
                   </p>
                 </div>
 
@@ -4310,7 +4352,8 @@ export default function AppDetailPage() {
                     <div className="flex flex-col items-center justify-center py-16 text-center">
                       <CreditCard className="h-8 w-8 text-[var(--text-secondary)] opacity-50 mb-3" />
                       <p className="text-sm text-[var(--text-secondary)]">
-                        No payment methods have been configured for your app yet.
+                        No payment methods have been configured for your app
+                        yet.
                       </p>
                     </div>
                   ) : (
@@ -4370,10 +4413,16 @@ export default function AppDetailPage() {
         )}
 
         {/* Logs Tab */}
-        {/* Knowledge Tab */}
-        {activeTab === "knowledge" && canViewKnowledge && app?.appId && app?.orgId && (
-          <KnowledgeTab orgId={app.orgId} appId={app.appId} />
+        {/* Chat Tab */}
+        {activeTab === "chat" && canManageChat && app?.appId && app?.orgId && (
+          <ChatTab orgId={app.orgId} appId={app.appId} />
         )}
+
+        {/* Knowledge Tab */}
+        {activeTab === "knowledge" &&
+          canViewKnowledge &&
+          app?.appId &&
+          app?.orgId && <KnowledgeTab orgId={app.orgId} appId={app.appId} />}
 
         {activeTab === "logs" && (
           <div className="p-6 h-full flex flex-col">
