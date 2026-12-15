@@ -74,7 +74,8 @@ export interface ApiCollection {
   updatedAt: string;
 }
 
-interface ApiCollectionAuthFields {
+/** Auth fields shared by Integrasi API and Koneksi MCP requests (D40). */
+export interface IntegrationAuthFields {
   description?: string | null;
   authType?: ApiAuthType;
   authName?: string | null;
@@ -86,14 +87,14 @@ interface ApiCollectionAuthFields {
 }
 
 /** CreateApiCollectionDto. */
-export interface CreateApiCollectionInput extends ApiCollectionAuthFields {
+export interface CreateApiCollectionInput extends IntegrationAuthFields {
   name: string;
   baseUrl: string;
   externalRef?: string;
 }
 
 /** UpdateApiCollectionDto. */
-export interface UpdateApiCollectionInput extends ApiCollectionAuthFields {
+export interface UpdateApiCollectionInput extends IntegrationAuthFields {
   name?: string;
   baseUrl?: string;
   status?: "active" | "disabled";

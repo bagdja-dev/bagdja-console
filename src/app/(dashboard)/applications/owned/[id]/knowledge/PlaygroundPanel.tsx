@@ -14,6 +14,7 @@ import {
   type ToolsSkipped,
 } from "@/lib/knowledge-console-api";
 import ApiCollectionChecklist from "./ApiCollectionChecklist";
+import McpConnectionChecklist from "./McpConnectionChecklist";
 import FolderTree from "./FolderTree";
 
 const SKIPPED_TEXT: Record<Exclude<ToolsSkipped, null>, string> = {
@@ -47,12 +48,15 @@ type Props = {
   folders: KnowledgeFolderNode[];
   /** knowledge.api.view: show the "Koleksi API" group. */
   canUseApi?: boolean;
+  /** knowledge.mcp.view: show the "Koneksi MCP" group. */
+  canUseMcp?: boolean;
 };
 
 /** Console playground: ask the app's documents within a chosen folder scope (channel 'console'). */
-export default function PlaygroundPanel({ scope, folders, canUseApi = false }: Props) {
+export default function PlaygroundPanel({ scope, folders, canUseApi = false, canUseMcp = false }: Props) {
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [apiCollectionIds, setApiCollectionIds] = useState<Set<number>>(new Set());
+  const [mcpConnectionIds, setMcpConnectionIds] = useState<Set<number>>(new Set());
   const [externalRef, setExternalRef] = useState("");
   const [includeSubfolders, setIncludeSubfolders] = useState(true);
   const [systemPrompt, setSystemPrompt] = useState("");
@@ -127,7 +131,8 @@ export default function PlaygroundPanel({ scope, folders, canUseApi = false }: P
           history,
           ...(systemPrompt.trim() ? { systemPrompt: systemPrompt.trim() } : {}),
           ...(apiCollectionIds.size > 0 ? { apiCollectionIds: [...apiCollectionIds] } : {}),
-          ...(apiCollectionIds.size > 0 && externalRef.trim()
+          ...(mcpConnectionIds.size > 0 ? { mcpConnectionIds: [...mcpConnectionIds] } : {}),
+          ...(apiCollectionIds.size + mcpConnectionIds.size > 0 && externalRef.trim()
             ? { context: { externalRef: externalRef.trim() } }
             : {}),
         },
@@ -227,17 +232,29 @@ export default function PlaygroundPanel({ scope, folders, canUseApi = false }: P
                 checkedIds={apiCollectionIds}
                 onChange={setApiCollectionIds}
               />
-              {apiCollectionIds.size > 0 && (
-                <input
-                  value={externalRef}
-                  onChange={(e) => setExternalRef(e.target.value)}
-                  maxLength={200}
-                  placeholder="externalRef tenant (opsional)"
-                  title="Mengisi parameter Tenant dan membatasi ke koleksi tenant ini"
-                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
-                />
-              )}
             </div>
+          )}
+          {canUseMcp && (
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Koneksi MCP (data hidup)
+              </p>
+              <McpConnectionChecklist
+                scope={scope}
+                checkedIds={mcpConnectionIds}
+                onChange={setMcpConnectionIds}
+              />
+            </div>
+          )}
+          {apiCollectionIds.size + mcpConnectionIds.size > 0 && (
+            <input
+              value={externalRef}
+              onChange={(e) => setExternalRef(e.target.value)}
+              maxLength={200}
+              placeholder="externalRef tenant (opsional)"
+              title="Mengisi parameter Tenant / klaim external_ref MCP dan membatasi ke integrasi tenant ini"
+              className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)]"
+            />
           )}
         </div>
       </aside>
