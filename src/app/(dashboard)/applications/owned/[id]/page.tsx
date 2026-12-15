@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AppUsersGrid from "./AppUsersGrid";
 import KnowledgeTab from "./knowledge/KnowledgeTab";
+import ScrollableTabs from "@/components/ScrollableTabs";
 import {
   getClientApps,
   updateOAuthRedirectUris,
@@ -1763,7 +1764,7 @@ export default function AppDetailPage() {
 
       {/* Tab Navigation */}
       <div className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--bg-main)] -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 pt-4">
-        <nav className="flex gap-8 overflow-x-auto no-scrollbar">
+        <ScrollableTabs className="gap-8">
           <button
             onClick={() => setActiveTab("users")}
             className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
@@ -1953,7 +1954,7 @@ export default function AppDetailPage() {
               Settings
             </div>
           </button>
-        </nav>
+        </ScrollableTabs>
       </div>
 
       {/* Tab Content */}
