@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Globe, KeyRound, Lock, Pencil, Play, Plus, Power, RefreshCw, Trash2, Wrench } from "lucide-react";
+import { AlertTriangle, Check, Copy, Globe, KeyRound, Lock, Pencil, Play, Plus, Power, RefreshCw, Trash2, Wrench } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import { Button } from "@/ui/button";
 import type { AppScope } from "@/lib/console-user-api";
@@ -197,6 +197,7 @@ export default function McpConnectionsPanel({ scope, canManage, onError, onInfo 
               <div className="min-w-0 flex-1">
                 <p className="text-base font-semibold text-[var(--text-primary)]">{selected.name}</p>
                 <p className="break-all font-mono text-xs text-[var(--text-secondary)]">{selected.serverUrl}</p>
+                <ConnectionIdLine id={selected.id} externalRef={selected.externalRef} />
                 {selected.description && (
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">{selected.description}</p>
                 )}
@@ -421,5 +422,37 @@ export default function McpConnectionsPanel({ scope, canManage, onError, onInfo 
         }}
       />
     </div>
+  );
+}
+
+/** Id koneksi (dipakai App di `mcpConnectionIds` widget key / env, mis. AI_STORE_MCP_CONNECTION_ID) + tombol salin. */
+function ConnectionIdLine({ id, externalRef }: { id: number; externalRef: string | null }) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(String(id));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard ditolak browser: id tetap terlihat dan bisa diseleksi manual.
+    }
+  };
+
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-1 text-xs text-[var(--text-secondary)]">
+      <span>ID koneksi:</span>
+      <span className="font-mono text-[var(--text-primary)] select-all">{id}</span>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label="Salin ID koneksi"
+        title="Salin ID koneksi"
+        className="rounded p-0.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+      >
+        {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+      <span>· external ref: {externalRef ? <span className="font-mono">{externalRef}</span> : "tidak ada (berlaku untuk semua)"}</span>
+    </p>
   );
 }
