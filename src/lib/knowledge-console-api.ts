@@ -96,6 +96,8 @@ export interface AskInput {
   systemPrompt?: string;
   /** Integrasi API collections the model may call for live data (max 3 calls per question). */
   apiCollectionIds?: number[];
+  /** Koneksi MCP connections whose enabled read-only tools the model may call (shares the 3 calls). */
+  mcpConnectionIds?: number[];
   /** Tenant for context parameters; never seen by the model. */
   context?: { externalRef?: string };
 }
@@ -196,6 +198,8 @@ export interface WidgetKey {
   includeSubfolders: boolean;
   /** Integrasi API collections; the widget uses only their public_safe endpoints. */
   apiCollectionIds: number[];
+  /** Koneksi MCP; the widget uses only their enabled, read-only, public_safe tools. */
+  mcpConnectionIds: number[];
   allowedOrigins: string[];
   rateLimitPerMinute: number;
   dailyQuota: number;
@@ -220,6 +224,7 @@ export interface WidgetKeyInput {
   folderIds: number[];
   includeSubfolders?: boolean;
   apiCollectionIds?: number[];
+  mcpConnectionIds?: number[];
   allowedOrigins: string[];
   rateLimitPerMinute?: number;
   dailyQuota?: number;
