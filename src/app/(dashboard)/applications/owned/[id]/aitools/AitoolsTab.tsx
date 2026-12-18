@@ -6,6 +6,7 @@ import {
   AudioLines,
   Captions,
   CheckCircle2,
+  MessageSquareText,
   Mic,
   Save,
   Upload,
@@ -20,6 +21,7 @@ import {
   type AppAitoolsSettings,
 } from "@/lib/aitools-app-api";
 import { useOrganizationPermissions } from "@/lib/use-organization-permissions";
+import AppLlmSection from "./AppLlmSection";
 import AppSttSection from "./AppSttSection";
 import AppVcCharactersSection from "./AppVcCharactersSection";
 
@@ -40,7 +42,7 @@ function formatNumber(value: number | null): string {
   return value === null ? "tanpa batas" : value.toLocaleString("id-ID");
 }
 
-type SubTab = "tts" | "vc" | "stt";
+type SubTab = "tts" | "vc" | "stt" | "llm";
 
 /** Satu tab per kemampuan, sama dengan Infrastructure › AI Tools Config. */
 const SUB_TABS: Array<{
@@ -51,6 +53,7 @@ const SUB_TABS: Array<{
   { key: "tts", label: "Text to Speech", icon: AudioLines },
   { key: "vc", label: "Voice Conversion", icon: Mic },
   { key: "stt", label: "Speech to Text", icon: Captions },
+  { key: "llm", label: "LLM", icon: MessageSquareText },
 ];
 
 const cardClass =
@@ -373,6 +376,13 @@ export default function AitoolsTab({
 
       {tab === "tts" ? (
         ttsContent
+      ) : tab === "llm" ? (
+        <AppLlmSection
+          scope={scope}
+          canManage={canManage}
+          cardClass={cardClass}
+          labelClass={labelClass}
+        />
       ) : tab === "stt" ? (
         <AppSttSection
           scope={scope}

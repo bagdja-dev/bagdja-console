@@ -14,8 +14,8 @@
 
 import { consoleUserRequest, requireServiceBase } from "./console-user-api";
 
-/** Kemampuan yang sudah punya endpoint: TTS dan VC (voice conversion). */
-export type AitoolsCapability = "tts" | "vc" | "stt";
+/** Kemampuan yang sudah punya endpoint: TTS, VC (voice conversion), STT, LLM (chat completion, AIT-D21). */
+export type AitoolsCapability = "tts" | "vc" | "stt" | "llm";
 export type CredentialScope = "default" | "org" | "app";
 export type SpeechFormat = "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
 
@@ -52,6 +52,36 @@ export const CAPABILITY_INFO: Record<
     description:
       "Model yang mengubah rekaman suara jadi teks + timestamp (POST /v1/audio/transcriptions)",
   },
+  llm: {
+    title: "LLM",
+    unit: "token",
+    description:
+      "Model bahasa tanpa keadaan; satu App boleh memakai beberapa model sekaligus (POST /v1/chat/completions)",
+  },
+};
+
+/**
+ * Cara model LLM menerima response_format (sama dengan JSON_MODES gateway): json_schema = dijamin provider,
+ * json_object = skema dikirim sebagai instruksi, none = provider tanpa mode JSON.
+ */
+export type JsonMode = "json_schema" | "json_object" | "none";
+
+export const JSON_MODE_INFO: Record<
+  JsonMode,
+  { label: string; description: string }
+> = {
+  json_schema: {
+    label: "JSON Schema",
+    description: "Provider menegakkan skema (mis. OpenAI gpt-4o)",
+  },
+  json_object: {
+    label: "JSON object",
+    description: "Provider menjamin JSON; skema dikirim sebagai instruksi",
+  },
+  none: {
+    label: "Tanpa mode JSON",
+    description: "response_format tidak dikirim; JSON hanya lewat instruksi",
+  },
 };
 
 /** Panjang embedding target VC (OpenVoice V2). */
@@ -70,9 +100,18 @@ export interface ProviderPreset {
   description: string;
   models: string[];
   voices: string[];
+  /** llm: JSON mode bawaan untuk provider ini. */
+  jsonMode?: JsonMode;
 }
 
-export type ProviderPresetKey = "groq" | "openai" | "custom" | "internal";
+export type ProviderPresetKey =
+  | "groq"
+  | "openai"
+  | "nvidia"
+  | "openrouter"
+  | "gemini"
+  | "custom"
+  | "internal";
 
 export const TTS_PROVIDER_PRESETS: Partial<
   Record<ProviderPresetKey, ProviderPreset>
@@ -153,6 +192,75 @@ export const STT_PROVIDER_PRESETS: Partial<
   },
 };
 
+/**
+ * Preset LLM: hanya provider OpenAI-compatible (tanpa model onnx/, AIT-D21). Daftar model = saran; model lain
+ * provider itu boleh diketik dengan prefix yang sama.
+ */
+export const LLM_PROVIDER_PRESETS: Partial<
+  Record<ProviderPresetKey, ProviderPreset>
+> = {
+  nvidia: {
+    label: "NVIDIA NIM",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    description: "build.nvidia.com: banyak model open, ada kuota gratis",
+    models: [
+      // Katalog build.nvidia.com berganti cepat; cek GET https://integrate.api.nvidia.com/v1/models (19 Des 2026).
+      "moonshotai/kimi-k3.1-pro",
+      "z-ai/glm-5.3-flash",
+      "qwen/qwen4-35b-a3b",
+      "minimaxai/minimax-m3.1-flash",
+      "nvidia/nemotron-3-ultra-550b-a55b",
+    ],
+    voices: [],
+    jsonMode: "json_object",
+  },
+  groq: {
+    label: "Groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    description: "Sangat cepat, ada free tier",
+    models: [
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+      "openai/gpt-oss-120b",
+    ],
+    voices: [],
+    jsonMode: "json_object",
+  },
+  openai: {
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    description: "OpenAI Chat Completions",
+    models: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"],
+    voices: [],
+    jsonMode: "json_schema",
+  },
+  openrouter: {
+    label: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    description: "Satu key untuk banyak vendor (nama model = vendor/model)",
+    models: ["anthropic/claude-sonnet-4.5", "google/gemini-2.5-flash"],
+    voices: [],
+    jsonMode: "json_object",
+  },
+  gemini: {
+    label: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    description: "Endpoint OpenAI-compatible Gemini",
+    models: ["gemini-2.5-flash", "gemini-2.5-pro"],
+    voices: [],
+    jsonMode: "json_object",
+  },
+  custom: {
+    label: "Custom",
+    baseUrl: "",
+    description:
+      "Endpoint OpenAI-compatible lain (prefix model = nama provider)",
+    models: [],
+    voices: [],
+    jsonMode: "json_object",
+  },
+};
+
 /** Satu target suara VC: embedding dari rekaman referensi (rekamannya tidak disimpan). */
 export interface VcTarget {
   name: string;
@@ -167,6 +275,8 @@ export interface TtsOptionsInput {
   defaultFormat?: SpeechFormat;
   targets?: Array<{ name: string; label?: string; embedding: number[] }>;
   defaultTarget?: string;
+  /** llm saja. */
+  jsonMode?: JsonMode;
 }
 
 export interface TtsOptions {
@@ -177,6 +287,8 @@ export interface TtsOptions {
   targets: VcTarget[] | null;
   /** vc saja: target bila permintaan tidak menyebut voice. */
   defaultTarget: string | null;
+  /** llm saja; null = json_schema. */
+  jsonMode: JsonMode | null;
 }
 
 // ── Batas per level ─────────────────────────────────────────────────────────
@@ -580,5 +692,54 @@ export function testAitoolsTranscription(
   return request<SttTestResult>(`${LIMITS_BASE}/test-transcription`, {
     method: "POST",
     body,
+  });
+}
+
+/** Hasil "Uji prompt" (sama dengan LlmTestResultDto gateway). */
+export interface LlmTestResult {
+  ok: boolean;
+  model: string | null;
+  latencyMs: number;
+  content: string | null;
+  finishReason: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  error: string | null;
+}
+
+export interface TestChatInput {
+  orgId: string;
+  appId: string;
+  /** Baris model yang belum disimpan; tanpa ini yang diuji model default hasil resolusi level ini. */
+  draft?: {
+    modelId: string;
+    baseUrl?: string;
+    apiKey?: string;
+    jsonMode?: JsonMode;
+  };
+  system?: string;
+  prompt: string;
+  /** Minta satu objek JSON (response_format json_object, disesuaikan JSON mode baris). */
+  json?: boolean;
+  maxTokens?: number;
+  temperature?: number;
+}
+
+/** Kirim prompt ke baris model LLM tanpa menyimpan apa pun (InfraLlmTestDto gateway). */
+export function testAitoolsChat(input: TestChatInput): Promise<LlmTestResult> {
+  const { draft, ...rest } = input;
+  return request<LlmTestResult>(`${LIMITS_BASE}/test-chat`, {
+    method: "POST",
+    body: JSON.stringify({
+      ...rest,
+      ...(draft
+        ? {
+            modelId: draft.modelId,
+            ...(draft.baseUrl ? { baseUrl: draft.baseUrl } : {}),
+            ...(draft.apiKey ? { apiKey: draft.apiKey } : {}),
+            ...(draft.jsonMode ? { jsonMode: draft.jsonMode } : {}),
+          }
+        : {}),
+    }),
   });
 }
