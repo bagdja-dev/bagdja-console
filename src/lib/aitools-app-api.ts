@@ -262,3 +262,50 @@ export function testAppStt(
     body,
   });
 }
+
+// ── LLM (gateway/src/chat/dto/chat-completion.dto.ts) ────────────────────────────────────────────────────────────
+
+/** Model LLM App (sama dengan GET /v1/models capability llm). */
+export interface AppLlmModel extends Omit<AitoolsModel, "capability"> {
+  capability: "llm";
+  /** Cara model menerima response_format: json_schema dijamin provider; json_object / none = validasi sendiri. */
+  json_mode?: "json_schema" | "json_object" | "none";
+}
+
+export interface AppLlmUsage extends Omit<AitoolsUsageToday, "capability"> {
+  capability: "llm";
+}
+
+export interface AppLlmOverview {
+  /** false = platform belum memberi model LLM (API menjawab 503). */
+  configured: boolean;
+  models: AppLlmModel[];
+  /** Token input + output hari ini. */
+  usage: AppLlmUsage | null;
+}
+
+export interface AppLlmTestResult {
+  ok: boolean;
+  model: string | null;
+  latencyMs: number;
+  content: string | null;
+  finishReason: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  error: string | null;
+}
+
+export function getAppLlmOverview(scope: AppScope): Promise<AppLlmOverview> {
+  return request<AppLlmOverview>(scope, "/llm");
+}
+
+/** Uji prompt; prompt dan jawaban tidak disimpan. Kosongkan model = model default App. */
+export function testAppLlm(
+  scope: AppScope,
+  input: { model?: string; system?: string; prompt: string; json?: boolean },
+): Promise<AppLlmTestResult> {
+  return request<AppLlmTestResult>(scope, "/llm/test", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

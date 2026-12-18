@@ -5,6 +5,7 @@ import {
   Captions,
   CheckCircle2,
   FlaskConical,
+  MessageSquareText,
   Save,
   Volume2,
   X,
@@ -19,6 +20,8 @@ import type { WavRecording } from "@/lib/audio-wav";
 import {
   CAPABILITY_INFO,
   INTERNAL_MODEL_PREFIX,
+  JSON_MODE_INFO,
+  LLM_PROVIDER_PRESETS,
   SPEECH_FORMATS,
   STT_PROVIDER_PRESETS,
   TTS_PROVIDER_PRESETS,
@@ -26,7 +29,10 @@ import {
   type ProviderPresetKey,
   getAitoolsEngineModels,
   testAitoolsSpeech,
+  testAitoolsChat,
   testAitoolsTranscription,
+  type JsonMode,
+  type LlmTestResult,
   type SttTestResult,
   type AitoolsCapability,
   type AitoolsEngineModel,
@@ -51,8 +57,24 @@ const CUSTOM_PRESET: ProviderPreset = {
 
 /** Provider yang ditawarkan per capability (vc: engine internal saja, pilihan provider disembunyikan). */
 function presetsFor(capability: AitoolsCapability): Presets {
-  return capability === "stt" ? STT_PROVIDER_PRESETS : TTS_PROVIDER_PRESETS;
+  if (capability === "stt") return STT_PROVIDER_PRESETS;
+  if (capability === "llm") return LLM_PROVIDER_PRESETS;
+  return TTS_PROVIDER_PRESETS;
 }
+
+const JSON_MODE_OPTIONS: FancySelectOption[] = (
+  Object.keys(JSON_MODE_INFO) as JsonMode[]
+).map((value) => ({
+  value,
+  label: JSON_MODE_INFO[value].label,
+  description: JSON_MODE_INFO[value].description,
+}));
+
+/** Prompt uji bawaan bila kotak prompt dibiarkan kosong. */
+const DEFAULT_TEST_PROMPT =
+  "Tulis satu ide video pendek 30 detik tentang kehidupan kantor, dua kalimat saja.";
+const DEFAULT_TEST_JSON_PROMPT =
+  'Beri satu ide video pendek kantor sebagai JSON {"judul": string, "ringkasan": string}.';
 
 function presetOptions(presets: Presets): FancySelectOption[] {
   return (Object.keys(presets) as PresetKey[]).map((value) => ({
@@ -81,6 +103,12 @@ type Form = {
   /** Dipisah koma; kosong = semua suara model. */
   allowedVoices: string;
   defaultFormat: SpeechFormat | "";
+  /** llm saja. */
+  jsonMode: JsonMode;
+  /** llm saja: nama model persis seperti di provider (tanpa prefix aitools). */
+  providerModel: string;
+  /** llm + preset custom: prefix provider di id aitools. */
+  providerPrefix: string;
   isDefault: boolean;
   isActive: boolean;
 };
@@ -96,6 +124,9 @@ const EMPTY_VC_FORM: Form = {
   defaultVoice: "",
   allowedVoices: "",
   defaultFormat: "",
+  jsonMode: "json_schema",
+  providerModel: "",
+  providerPrefix: "",
   isDefault: true,
   isActive: true,
 };
@@ -110,6 +141,9 @@ const EMPTY_FORM: Form = {
   defaultVoice: "",
   allowedVoices: "",
   defaultFormat: "",
+  jsonMode: "json_schema",
+  providerModel: "",
+  providerPrefix: "",
   isDefault: false,
   isActive: true,
 };
@@ -121,6 +155,24 @@ const EMPTY_STT_FORM: Form = {
   modelId: STT_PROVIDER_PRESETS.groq?.models[0] ?? "",
   baseUrl: STT_PROVIDER_PRESETS.groq?.baseUrl ?? "",
 };
+
+/** LLM: NVIDIA NIM sebagai titik awal (kuota gratis, perlu API key). */
+const EMPTY_LLM_FORM: Form = {
+  ...EMPTY_FORM,
+  preset: "nvidia",
+  modelId: "",
+  providerModel: LLM_PROVIDER_PRESETS.nvidia?.models[0] ?? "",
+  baseUrl: LLM_PROVIDER_PRESETS.nvidia?.baseUrl ?? "",
+  jsonMode: LLM_PROVIDER_PRESETS.nvidia?.jsonMode ?? "json_object",
+};
+
+const KNOWN_PROVIDERS: PresetKey[] = [
+  "groq",
+  "openai",
+  "nvidia",
+  "openrouter",
+  "gemini",
+];
 
 export type AitoolsModelSubmit = {
   mode: "create" | "edit";
@@ -161,8 +213,8 @@ function splitList(value: string): string[] {
 
 function presetOf(modelId: string): PresetKey {
   if (modelId.startsWith(`${INTERNAL_MODEL_PREFIX}/`)) return "internal";
-  if (modelId.startsWith("groq/")) return "groq";
-  return modelId.startsWith("openai/") ? "openai" : "custom";
+  const prefix = modelId.split("/")[0] as PresetKey;
+  return KNOWN_PROVIDERS.includes(prefix) ? prefix : "custom";
 }
 
 function formOf(row: AitoolsModel | null): Form {
@@ -177,6 +229,9 @@ function formOf(row: AitoolsModel | null): Form {
     defaultVoice: row.options.defaultVoice ?? "",
     allowedVoices: (row.options.allowedVoices ?? []).join(", "),
     defaultFormat: row.options.defaultFormat ?? "",
+    jsonMode: row.options.jsonMode ?? "json_schema",
+    providerModel: row.modelId.slice(row.modelId.indexOf("/") + 1),
+    providerPrefix: row.modelId.split("/")[0] ?? "",
     isDefault: row.isDefault,
     isActive: row.isActive,
   };
@@ -214,6 +269,10 @@ export default function AitoolsModelModal({
   const [sttAudio, setSttAudio] = useState<WavRecording | null>(null);
   const [sttLanguage, setSttLanguage] = useState("id");
   const [sttResult, setSttResult] = useState<SttTestResult | null>(null);
+  const [llmSystem, setLlmSystem] = useState("");
+  const [llmPrompt, setLlmPrompt] = useState("");
+  const [llmJson, setLlmJson] = useState(false);
+  const [llmResult, setLlmResult] = useState<LlmTestResult | null>(null);
   const [engineModels, setEngineModels] = useState<AitoolsEngineModel[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -221,8 +280,9 @@ export default function AitoolsModelModal({
   const isEdit = mode === "edit";
   const isVc = capability === "vc";
   const isStt = capability === "stt";
-  /** Opsi suara + uji suara: hanya tts (vc = karakter milik App, stt = tanpa suara). */
-  const hasVoices = !isVc && !isStt;
+  const isLlm = capability === "llm";
+  /** Opsi suara + uji suara: hanya tts (vc = karakter milik App, stt & llm = tanpa suara). */
+  const hasVoices = !isVc && !isStt && !isLlm;
   const presets = presetsFor(capability);
   const info = CAPABILITY_INFO[capability];
 
@@ -233,6 +293,10 @@ export default function AitoolsModelModal({
     setSttAudio(null);
     setSttLanguage("id");
     setSttResult(null);
+    setLlmSystem("");
+    setLlmPrompt("");
+    setLlmJson(false);
+    setLlmResult(null);
     const row = isEdit ? model : null;
     setOrgId(row?.orgId ?? "default");
     setAppId(row?.appId ?? "default");
@@ -243,16 +307,19 @@ export default function AitoolsModelModal({
           ? EMPTY_VC_FORM
           : isStt
             ? EMPTY_STT_FORM
-            : EMPTY_FORM,
+            : isLlm
+              ? EMPTY_LLM_FORM
+              : EMPTY_FORM,
     );
     setTestText("");
     setTestVoice("");
     setTestInstructions("");
-  }, [isOpen, model, isEdit, isVc, isStt]);
+  }, [isOpen, model, isEdit, isVc, isStt, isLlm]);
 
   // Engine models (onnx/…) to pick from; an unreachable engine just leaves the list empty.
   useEffect(() => {
-    if (!isOpen) return;
+    // LLM tidak pernah dijalankan engine (AIT-D21).
+    if (!isOpen || capability === "llm") return;
     let cancelled = false;
     getAitoolsEngineModels()
       .then((catalog) => {
@@ -281,7 +348,16 @@ export default function AitoolsModelModal({
 
   const preset = presets[form.preset] ?? CUSTOM_PRESET;
   const isInternal = form.preset === "internal";
-  const modelId = form.modelId.trim();
+  // LLM: id aitools = "<prefix>/<nama model di provider>"; prefix dibuang gateway sebelum dikirim ke provider,
+  // jadi nama model provider yang sudah berisi "/" (mis. NVIDIA "nvidia/llama-…") tetap terkirim utuh.
+  const llmPrefix =
+    form.preset === "custom"
+      ? form.providerPrefix.trim().toLowerCase()
+      : form.preset;
+  const modelId =
+    isLlm && !isEdit
+      ? `${llmPrefix}/${form.providerModel.trim()}`
+      : form.modelId.trim();
   const engineModel = engineModels.find((m) => m.modelId === modelId);
   const voiceSuggestions = isInternal
     ? (engineModel?.voices ?? [])
@@ -289,26 +365,28 @@ export default function AitoolsModelModal({
 
   // Provider with a known list (engine catalog, OpenAI): a dropdown. Custom, edit mode, or an unreachable engine:
   // free text.
-  const modelOptions: FancySelectOption[] | null = isEdit
-    ? null
-    : isInternal
-      ? engineModels.length > 0
-        ? engineModels.map((m) => ({
-            value: m.modelId,
-            label: m.modelId,
-            description: [
-              hasVoices ? `${m.voices.length} suara` : null,
-              m.license,
-              m.commercialUse ? null : "non-komersial",
-              m.available ? null : "belum siap",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          }))
-        : null
-      : preset.models.length > 0
-        ? preset.models.map((m) => ({ value: m, label: m }))
-        : null;
+  // LLM: selalu ketik bebas (katalog provider besar), daftar preset hanya saran lewat datalist.
+  const modelOptions: FancySelectOption[] | null =
+    isEdit || isLlm
+      ? null
+      : isInternal
+        ? engineModels.length > 0
+          ? engineModels.map((m) => ({
+              value: m.modelId,
+              label: m.modelId,
+              description: [
+                hasVoices ? `${m.voices.length} suara` : null,
+                m.license,
+                m.commercialUse ? null : "non-komersial",
+                m.available ? null : "belum siap",
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            }))
+          : null
+        : preset.models.length > 0
+          ? preset.models.map((m) => ({ value: m, label: m }))
+          : null;
 
   const setField = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -332,6 +410,8 @@ export default function AitoolsModelModal({
       defaultVoice: firstEngine?.defaultVoice ?? "",
       allowedVoices: "",
       defaultFormat: firstEngine ? "wav" : prev.defaultFormat,
+      jsonMode: next.jsonMode ?? prev.jsonMode,
+      providerModel: next.models[0] ?? "",
     }));
   };
 
@@ -395,6 +475,37 @@ export default function AitoolsModelModal({
     }
   };
 
+  /** LLM: kirim prompt ke isian form ini, tanpa menyimpan. */
+  const handleLlmTest = async () => {
+    setError(null);
+    setLlmResult(null);
+    setIsTesting(true);
+    try {
+      checkModelId();
+      setLlmResult(
+        await testAitoolsChat({
+          orgId,
+          appId,
+          draft: {
+            modelId,
+            baseUrl: form.baseUrl.trim(),
+            ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+            jsonMode: form.jsonMode,
+          },
+          ...(llmSystem.trim() ? { system: llmSystem.trim() } : {}),
+          prompt:
+            llmPrompt.trim() ||
+            (llmJson ? DEFAULT_TEST_JSON_PROMPT : DEFAULT_TEST_PROMPT),
+          json: llmJson,
+        }),
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
   const handleTest = async () => {
     setError(null);
     setTestResult(null);
@@ -445,8 +556,9 @@ export default function AitoolsModelModal({
             : {}),
           ...(form.clearApiKey ? { clearApiKey: true } : {}),
           // VC: options berisi karakter milik App; infra tidak pernah menimpanya.
-          // stt: tanpa options (bahasa & format dikirim App per permintaan).
+          // stt: tanpa options (bahasa & format dikirim App per permintaan). llm: hanya jsonMode.
           ...(hasVoices ? { options: optionsOf(form) } : {}),
+          ...(isLlm ? { options: { jsonMode: form.jsonMode } } : {}),
           isDefault: form.isDefault,
           isActive: form.isActive,
         },
@@ -558,26 +670,67 @@ export default function AitoolsModelModal({
                             : undefined
                   }
                 />
+              ) : isLlm && !isEdit ? (
+                <>
+                  {form.preset === "custom" && (
+                    <Input
+                      label="Prefix provider"
+                      value={form.providerPrefix}
+                      onChange={(e) =>
+                        setField("providerPrefix", e.target.value.toLowerCase())
+                      }
+                      disabled={busy}
+                      required
+                      maxLength={30}
+                      placeholder="mis. deepseek"
+                      helpText="Huruf kecil, angka, tanda hubung. Hanya label di aitools; tidak dikirim ke provider."
+                    />
+                  )}
+                  <Input
+                    label="Nama model di provider"
+                    value={form.providerModel}
+                    onChange={(e) => setField("providerModel", e.target.value)}
+                    disabled={busy}
+                    required
+                    list="aitools-llm-models"
+                    placeholder={preset.models[0] ?? "nama-model"}
+                    helpText={`Persis seperti di dokumentasi provider (contoh kode "model=…"). ID di aitools: ${modelId}`}
+                  />
+                </>
               ) : (
                 <Input
                   label="Model"
                   value={form.modelId}
                   onChange={(e) =>
-                    setField("modelId", e.target.value.toLowerCase())
+                    // Nama model LLM peka huruf besar (mis. NVIDIA, OpenRouter); hanya prefix provider yang kecil.
+                    setField(
+                      "modelId",
+                      isLlm ? e.target.value : e.target.value.toLowerCase(),
+                    )
                   }
                   disabled={busy || isEdit}
                   required
+                  list={isLlm ? "aitools-llm-models" : undefined}
                   placeholder={
                     isInternal
                       ? `${INTERNAL_MODEL_PREFIX}/nama-model`
                       : "provider/nama-model"
                   }
                   helpText={
-                    isInternal
-                      ? "Engine tidak terjangkau: ketik id model onnx/… manual"
-                      : "Prefix = nama provider, mis. elevenlabs/multilingual-v2"
+                    isLlm
+                      ? `Dikirim ke provider sebagai "${form.providerModel}"`
+                      : isInternal
+                        ? "Engine tidak terjangkau: ketik id model onnx/… manual"
+                        : "Prefix = nama provider, mis. elevenlabs/multilingual-v2"
                   }
                 />
+              )}
+              {isLlm && (
+                <datalist id="aitools-llm-models">
+                  {preset.models.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
               )}
               {!isInternal && (
                 <>
@@ -632,6 +785,16 @@ export default function AitoolsModelModal({
                     )}
                   </div>
                 </>
+              )}
+              {isLlm && (
+                <FancySelect
+                  label="JSON mode"
+                  value={form.jsonMode}
+                  onChange={(value) => setField("jsonMode", value as JsonMode)}
+                  disabled={busy}
+                  options={JSON_MODE_OPTIONS}
+                  helpText="Cara model menerima response_format. Ragu? Pilih JSON object lalu Uji prompt dengan centang Minta JSON."
+                />
               )}
               <Input
                 label="Label (opsional)"
@@ -876,6 +1039,91 @@ export default function AitoolsModelModal({
             </section>
           )}
 
+          {/* Prompt test */}
+          {isLlm && (
+            <section className="rounded-lg border border-[var(--border-default)] p-4 space-y-3">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                Uji prompt
+              </p>
+              <Input
+                label="System (opsional)"
+                value={llmSystem}
+                onChange={(e) => setLlmSystem(e.target.value)}
+                disabled={busy}
+                maxLength={2000}
+                placeholder="Kamu penulis naskah komedi kantor."
+              />
+              <div className="space-y-1">
+                <label
+                  htmlFor="aitools-llm-prompt"
+                  className="block text-sm font-medium text-[var(--text-primary)]"
+                >
+                  Prompt
+                </label>
+                <textarea
+                  id="aitools-llm-prompt"
+                  value={llmPrompt}
+                  onChange={(e) => setLlmPrompt(e.target.value)}
+                  disabled={busy}
+                  rows={3}
+                  maxLength={4000}
+                  placeholder={
+                    llmJson ? DEFAULT_TEST_JSON_PROMPT : DEFAULT_TEST_PROMPT
+                  }
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--action-primary)]"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={llmJson}
+                  disabled={busy}
+                  onChange={(e) => setLlmJson(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--action-primary)]"
+                />
+                Minta JSON (response_format json_object, disesuaikan JSON mode)
+              </label>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Menguji isian form ini tanpa menyimpan (API key kosong = key
+                tersimpan di baris ini), maks. 500 token jawaban. Prompt dan
+                jawaban tidak disimpan; pemakaian tercatat sebagai channel
+                console.
+              </p>
+              {llmResult && (
+                <div
+                  className={`rounded-lg border p-3 text-sm ${llmResult.ok ? "border-green-500/30 bg-green-500/5" : "border-red-500/30 bg-red-500/5"}`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text-primary)]">
+                    {llmResult.ok ? (
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-red-600" />
+                    )}
+                    {llmResult.ok ? "Berhasil" : "Gagal"} ·{" "}
+                    {llmResult.latencyMs} ms
+                  </div>
+                  {llmResult.model && (
+                    <p className="mt-1 font-mono text-xs text-[var(--text-secondary)] break-all">
+                      {llmResult.model}
+                      {llmResult.ok &&
+                        ` · ${llmResult.inputTokens} token masuk · ${llmResult.outputTokens} token keluar · ${llmResult.finishReason ?? "?"}`}
+                    </p>
+                  )}
+                  {llmResult.ok && (
+                    <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words font-sans text-[var(--text-primary)]">
+                      {llmResult.content || "(jawaban kosong)"}
+                    </pre>
+                  )}
+                  {llmResult.error && (
+                    <p className="mt-1 text-xs text-red-600 break-words">
+                      {llmResult.error}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {error && (
             <p className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-600 break-words">
               {error}
@@ -883,7 +1131,7 @@ export default function AitoolsModelModal({
           )}
 
           <div
-            className={`pt-4 border-t border-[var(--border-default)] flex flex-col-reverse sm:flex-row gap-3 ${hasVoices || isStt ? "sm:justify-between" : "sm:justify-end"}`}
+            className={`pt-4 border-t border-[var(--border-default)] flex flex-col-reverse sm:flex-row gap-3 ${hasVoices || isStt || isLlm ? "sm:justify-between" : "sm:justify-end"}`}
           >
             {isStt && (
               <Button
@@ -899,6 +1147,22 @@ export default function AitoolsModelModal({
                   <Captions className="h-4 w-4" />
                 )}
                 {isTesting ? "Mentranskripsi…" : "Uji transkripsi"}
+              </Button>
+            )}
+            {isLlm && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleLlmTest}
+                disabled={busy}
+                className="flex items-center justify-center gap-2"
+              >
+                {isTesting ? (
+                  <FlaskConical className="h-4 w-4" />
+                ) : (
+                  <MessageSquareText className="h-4 w-4" />
+                )}
+                {isTesting ? "Menunggu jawaban…" : "Uji prompt"}
               </Button>
             )}
             {hasVoices && (

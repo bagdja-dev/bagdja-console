@@ -204,7 +204,9 @@ export default function EffectiveAitoolsConfigPanel({
                         ? ` · ${model.options.targets?.length ?? 0} karakter suara`
                         : model.capability === "stt"
                           ? ""
-                          : ` · suara ${model.options.defaultVoice ?? "bawaan"}`}
+                          : model.capability === "llm"
+                            ? ` · JSON ${model.options.jsonMode ?? "json_schema"}`
+                            : ` · suara ${model.options.defaultVoice ?? "bawaan"}`}
                     </span>
                   </li>
                 ))}

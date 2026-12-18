@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Captions,
   Edit2,
+  MessageSquareText,
   Mic,
   Plus,
   Star,
@@ -37,6 +38,7 @@ import {
   deleteAitoolsModel,
   getAitoolsConfigurations,
   getAitoolsModels,
+  JSON_MODE_INFO,
   updateAitoolsConfiguration,
   updateAitoolsModel,
   type AitoolsCapability,
@@ -70,6 +72,7 @@ const TABS: Array<{ key: AitoolsCapability; icon: typeof AudioLines }> = [
   { key: "tts", icon: AudioLines },
   { key: "vc", icon: Mic },
   { key: "stt", icon: Captions },
+  { key: "llm", icon: MessageSquareText },
 ];
 
 function errorText(error: unknown): string {
@@ -155,6 +158,17 @@ function ConnectionCell({ row }: { row: AitoolsModel }) {
 }
 
 function VoiceCell({ row }: { row: AitoolsModel }) {
+  if (row.capability === "llm") {
+    const mode = row.options.jsonMode ?? "json_schema";
+    return (
+      <span
+        className="text-xs text-[var(--text-primary)]"
+        title={JSON_MODE_INFO[mode].description}
+      >
+        {JSON_MODE_INFO[mode].label}
+      </span>
+    );
+  }
   if (row.capability === "vc") {
     // Karakter milik App (AIT-D19): infra hanya melihat jumlahnya.
     const count = row.options.targets?.length ?? 0;
@@ -410,7 +424,12 @@ export default function AitoolsConfigPage() {
       : [
           {
             key: "voice",
-            label: capability === "vc" ? "Karakter" : "Suara",
+            label:
+              capability === "vc"
+                ? "Karakter"
+                : capability === "llm"
+                  ? "JSON mode"
+                  : "Suara",
             render: (_: unknown, row: unknown) => (
               <VoiceCell row={row as AitoolsModel} />
             ),
@@ -555,7 +574,9 @@ export default function AitoolsConfigPage() {
               ? `${info.description}. Satu baris = model VC yang boleh dipakai di satu level (Default / Org / App). ★ = model default level itu. Karakter suaranya diatur tiap App sendiri.`
               : capability === "stt"
                 ? `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu. Bahasa & format dipilih App per permintaan.`
-                : `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu.`
+                : capability === "llm"
+                  ? `${info.description}. Satu level boleh punya beberapa model; App memilih lewat model, ★ = model bila App tidak menyebutnya. Batas dalam token.`
+                  : `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu.`
           }
           columns={modelColumns}
           actions={addAction(() =>
@@ -571,7 +592,9 @@ export default function AitoolsConfigPage() {
                 ? "Klik + lalu pilih model onnx/openvoice-v2-vc di level Default (semua App) atau di org / App tertentu."
                 : capability === "stt"
                   ? "Klik + lalu pilih Groq (groq/whisper-large-v3-turbo, perlu API key) atau Internal (onnx/whisper-small) di level Default atau org / App tertentu."
-                  : "Jalankan migration aitools-service: model Default disalin otomatis. Tambah model per level dari tombol +.",
+                  : capability === "llm"
+                    ? "Klik + lalu pilih provider (NVIDIA NIM, Groq, OpenAI, OpenRouter, Gemini) dengan API key-nya, di level Default atau org / App tertentu."
+                    : "Jalankan migration aitools-service: model Default disalin otomatis. Tambah model per level dari tombol +.",
             icon: (
               <Wand2 className="w-12 h-12 text-[var(--text-secondary)] opacity-20" />
             ),
@@ -603,7 +626,8 @@ export default function AitoolsConfigPage() {
         />
       </div>
 
-      <AitoolsEngineModelsCard />
+      {/* LLM tidak pernah dijalankan engine (AIT-D21). */}
+      {capability !== "llm" && <AitoolsEngineModelsCard />}
 
       <EffectiveAitoolsConfigPanel
         capability={capability}
