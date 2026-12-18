@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import type { LandingLocale } from '@/lib/landing-i18n';
 import {
   Banknote,
   Bot,
@@ -73,22 +74,50 @@ function Flow({ delay = 0 }: { delay?: number }) {
  * Hero diagram: your app → Bagdja core services (managed from Console) → external rails.
  * Pure HTML/CSS so it reflows from a 3-column flow (desktop) to a vertical stack (mobile).
  */
-export function ArchitectureVisual() {
+export function ArchitectureVisual({ locale = 'id' }: { locale?: LandingLocale }) {
+  const copy = locale === 'en'
+    ? {
+        aria: 'Diagram: your app connects to Bagdja core services managed through Console, then to payment gateways, banks, and storage.',
+        flow: 'integration flow', apps: 'Your applications',
+        managed: 'managed via Console', external: 'External network',
+        appsNodes: [
+          { icon: Globe, label: 'Web app', hint: 'Next.js, Laravel, and more' },
+          { icon: Smartphone, label: 'Mobile app', hint: 'Flutter, React Native' },
+          { icon: Bot, label: 'AI-built app', hint: 'Claude, Cursor, and more' },
+        ],
+        coreNodes: [
+          { icon: KeyRound, label: 'Identity & SSO', hint: 'auth' },
+          { icon: Wallet, label: 'Wallet & payments', hint: 'payment' },
+          { icon: Vault, label: 'Escrow & payout', hint: 'payment' },
+          { icon: Radio, label: 'Events & webhooks', hint: 'event' },
+          { icon: Mail, label: 'Email & notifications', hint: 'messaging' },
+          { icon: ScrollText, label: 'Central logs', hint: 'log' },
+        ],
+        railsNodes: [
+          { icon: ShieldCheck, label: 'Payment gateway', hint: 'QRIS, VA, e-wallet' },
+          { icon: Banknote, label: 'Bank account', hint: 'Payouts' },
+          { icon: Cloud, label: 'Storage', hint: 'Files & assets' },
+        ],
+      }
+    : { aria: 'Diagram: aplikasimu terhubung ke layanan inti Bagdja yang dikelola lewat Console, lalu ke payment gateway, bank, dan storage.', flow: 'alur integrasi', apps: 'Aplikasimu', managed: 'dikelola via Console', external: 'Jaringan luar', appsNodes: APPS, coreNodes: CORE, railsNodes: RAILS };
+  const apps = copy.appsNodes;
+  const core = copy.coreNodes;
+  const rails = copy.railsNodes;
   return (
     <figure
       className="landing-panel relative mx-auto w-full max-w-5xl rounded-2xl p-4 sm:p-6"
-      aria-label="Diagram: aplikasimu terhubung ke layanan inti Bagdja yang dikelola lewat Console, lalu ke payment gateway, bank, dan storage."
+      aria-label={copy.aria}
     >
       <div className="mb-4 flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-[var(--text-muted)]">
         <span className="h-2 w-2 rounded-full bg-[var(--brand-success)] landing-pulse" />
-        alur integrasi
+        {copy.flow}
       </div>
 
       <div className="grid items-center gap-3 lg:grid-cols-[1fr_auto_1.35fr_auto_1fr] lg:gap-0">
         {/* Apps */}
         <div className="flex flex-col gap-2">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Aplikasimu</p>
-          {APPS.map((n) => (
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">{copy.apps}</p>
+          {apps.map((n) => (
             <NodeCard key={n.label} node={n} />
           ))}
         </div>
@@ -104,11 +133,11 @@ export function ArchitectureVisual() {
               <p className="text-sm font-semibold text-white">Bagdja Core</p>
             </div>
             <span className="rounded-full border border-[var(--action-primary)]/40 bg-[var(--action-primary)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--action-primary)]">
-              dikelola via Console
+              {copy.managed}
             </span>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-            {CORE.map((n) => (
+            {core.map((n) => (
               <NodeCard key={n.label} node={n} />
             ))}
           </div>
@@ -119,9 +148,9 @@ export function ArchitectureVisual() {
         {/* External rails */}
         <div className="flex flex-col gap-2">
           <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] lg:text-right">
-            Jaringan luar
+            {copy.external}
           </p>
-          {RAILS.map((n) => (
+          {rails.map((n) => (
             <NodeCard key={n.label} node={n} align="right" />
           ))}
         </div>
