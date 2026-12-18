@@ -23,6 +23,7 @@ import {
   Truck,
   ArrowDownLeft,
   BrainCircuit,
+  Wand2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Tooltip } from './Tooltip';
@@ -202,6 +203,13 @@ const menuItems: MenuItem[] = [
         icon: BrainCircuit,
         href: '/infrastructure/knowledge-config',
         requiredPermissions: ['console.infra.llm-config.view'],
+      },
+      {
+        id: 'infra-aitools-config',
+        label: 'AI Tools Config',
+        icon: Wand2,
+        href: '/infrastructure/aitools-config',
+        requiredPermissions: ['console.infra.aitools-config.view'],
       },
       {
         id: 'infra-logs',

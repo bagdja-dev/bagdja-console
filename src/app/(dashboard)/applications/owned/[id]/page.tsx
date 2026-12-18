@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import AppUsersGrid from "./AppUsersGrid";
+import AitoolsTab from "./aitools/AitoolsTab";
 import ChatTab from "./chat/ChatTab";
 import KnowledgeTab from "./knowledge/KnowledgeTab";
 import ScrollableTabs from "@/components/ScrollableTabs";
@@ -99,6 +100,7 @@ import {
   ShieldCheck,
   MessageSquareWarning,
   MessageCircle,
+  Wand2,
   ShieldOff,
   CheckCircle2,
   RotateCcw,
@@ -173,6 +175,7 @@ type TabType =
   | "payment"
   | "chat"
   | "knowledge"
+  | "aitools"
   | "logs"
   | "settings";
 type EventSubTab = "broadcast" | "subscribe" | "requests" | "log";
@@ -226,6 +229,7 @@ export default function AppDetailPage() {
     app?.orgId,
     "knowledge.documents.view",
   );
+  const canViewAitools = hasOrgPermission(app?.orgId, "aitools.settings.view");
   const canManageChat = hasOrgPermission(
     app?.orgId,
     "chat.admin.widget.manage",
@@ -1943,6 +1947,21 @@ export default function AppDetailPage() {
               <div className="flex items-center gap-2">
                 <Library className="h-4 w-4" />
                 Knowledge
+              </div>
+            </button>
+          )}
+          {canViewAitools && (
+            <button
+              onClick={() => setActiveTab("aitools")}
+              className={`pb-4 px-1 border-b-2 font-medium text-sm transition-colors ${
+                activeTab === "aitools"
+                  ? "border-[var(--action-primary)] text-[var(--action-primary)]"
+                  : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <div className="flex items-center gap-2 whitespace-nowrap">
+                <Wand2 className="h-4 w-4 shrink-0" />
+                AI Tools
               </div>
             </button>
           )}
@@ -4424,6 +4443,12 @@ export default function AppDetailPage() {
           canViewKnowledge &&
           app?.appId &&
           app?.orgId && <KnowledgeTab orgId={app.orgId} appId={app.appId} />}
+
+        {/* AI Tools Tab */}
+        {activeTab === "aitools" &&
+          canViewAitools &&
+          app?.appId &&
+          app?.orgId && <AitoolsTab orgId={app.orgId} appId={app.appId} />}
 
         {activeTab === "logs" && (
           <div className="p-6 h-full flex flex-col">
