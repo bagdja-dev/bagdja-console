@@ -132,10 +132,15 @@ export default function AitoolsEngineModelsCard() {
                 </div>
                 <p className="mt-1 text-xs text-[var(--text-secondary)] break-words">
                   {model.capability === "vc"
-                    ? "Target suara dibuat dari rekaman di tab Voice Conversion"
-                    : `Suara: ${model.voices.join(", ")} (default ${model.defaultVoice})`}{" "}
-                  · format {model.formats.join(", ")} ·{" "}
-                  {(model.sampleRate / 1000).toLocaleString("id-ID")} kHz ·
+                    ? "Karakter suara didaftarkan tiap App (Applications › App › AI Tools)"
+                    : model.capability === "stt"
+                      ? "Rekaman (wav, mp3, m4a, ogg, webm) → teks + timestamp, 99 bahasa"
+                      : `Suara: ${model.voices.join(", ")} (default ${model.defaultVoice})`}{" "}
+                  ·{" "}
+                  {model.capability === "stt"
+                    ? "input"
+                    : `format ${model.formats.join(", ")}`}{" "}
+                  · {(model.sampleRate / 1000).toLocaleString("id-ID")} kHz ·
                   lisensi {model.license}
                 </p>
               </li>

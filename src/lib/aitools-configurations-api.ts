@@ -15,7 +15,7 @@
 import { consoleUserRequest, requireServiceBase } from "./console-user-api";
 
 /** Kemampuan yang sudah punya endpoint: TTS dan VC (voice conversion). */
-export type AitoolsCapability = "tts" | "vc";
+export type AitoolsCapability = "tts" | "vc" | "stt";
 export type CredentialScope = "default" | "org" | "app";
 export type SpeechFormat = "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
 
@@ -46,6 +46,12 @@ export const CAPABILITY_INFO: Record<
     description:
       "Model yang mengganti suara rekaman jadi suara target, emosi & timing tetap (POST /v1/audio/voice-conversion)",
   },
+  stt: {
+    title: "Speech to Text",
+    unit: "detik",
+    description:
+      "Model yang mengubah rekaman suara jadi teks + timestamp (POST /v1/audio/transcriptions)",
+  },
 };
 
 /** Panjang embedding target VC (OpenVoice V2). */
@@ -58,15 +64,18 @@ export const VC_TARGET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$/;
 export const VC_MAX_RECORDING_SEC = 60;
 
 /** Preset untuk mengisi form model; gateway hanya memakai modelId + baseUrl. */
-export const TTS_PROVIDER_PRESETS: Record<
-  "openai" | "custom" | "internal",
-  {
-    label: string;
-    baseUrl: string;
-    description: string;
-    models: string[];
-    voices: string[];
-  }
+export interface ProviderPreset {
+  label: string;
+  baseUrl: string;
+  description: string;
+  models: string[];
+  voices: string[];
+}
+
+export type ProviderPresetKey = "groq" | "openai" | "custom" | "internal";
+
+export const TTS_PROVIDER_PRESETS: Partial<
+  Record<ProviderPresetKey, ProviderPreset>
 > = {
   openai: {
     label: "OpenAI",
@@ -101,6 +110,44 @@ export const TTS_PROVIDER_PRESETS: Record<
     label: "Internal (ONNX)",
     baseUrl: "",
     description: "Model onnx/… yang dijalankan engine aitools",
+    models: [],
+    voices: [],
+  },
+};
+
+/**
+ * Preset STT. Gateway selalu meminta verbose_json ke provider (durasi untuk tagihan), jadi hanya model yang
+ * mendukungnya: Groq Whisper dan OpenAI whisper-1 (gpt-4o-transcribe tidak).
+ */
+export const STT_PROVIDER_PRESETS: Partial<
+  Record<ProviderPresetKey, ProviderPreset>
+> = {
+  groq: {
+    label: "Groq",
+    baseUrl: "https://api.groq.com/openai/v1",
+    description: "Whisper di Groq: cepat & murah, ada free tier",
+    models: ["groq/whisper-large-v3-turbo", "groq/whisper-large-v3"],
+    voices: [],
+  },
+  openai: {
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    description: "OpenAI Audio API (whisper-1)",
+    models: ["openai/whisper-1"],
+    voices: [],
+  },
+  custom: {
+    label: "Custom",
+    baseUrl: "",
+    description:
+      "Endpoint OpenAI-compatible lain yang mendukung verbose_json (prefix model = nama provider)",
+    models: [],
+    voices: [],
+  },
+  internal: {
+    label: "Internal (ONNX)",
+    baseUrl: "",
+    description: "Model onnx/whisper-… yang dijalankan engine aitools",
     models: [],
     voices: [],
   },
@@ -489,5 +536,49 @@ export interface AitoolsEngineCatalog {
 export function getAitoolsEngineModels(): Promise<AitoolsEngineCatalog> {
   return request<AitoolsEngineCatalog>(`${LIMITS_BASE}/engine-models`, {
     method: "GET",
+  });
+}
+
+/** Hasil "Uji transkripsi" (sama dengan SttTestResultDto gateway). */
+export interface SttTestResult {
+  ok: boolean;
+  model: string | null;
+  latencyMs: number;
+  language: string | null;
+  durationMs: number | null;
+  /** Detik yang tercatat (stt_seconds, channel console). */
+  units: number | null;
+  text: string | null;
+  segments: Array<{ startMs: number; endMs: number; text: string }>;
+  error: string | null;
+}
+
+export interface TestTranscriptionInput {
+  orgId: string;
+  appId: string;
+  /** Baris model yang belum disimpan; tanpa ini yang diuji model default hasil resolusi level ini. */
+  draft?: { modelId: string; baseUrl?: string; apiKey?: string };
+  /** ISO 639-1; kosong = deteksi otomatis. */
+  language?: string;
+}
+
+/** Transkripsi audio unggahan dengan baris model STT tanpa menyimpan apa pun. */
+export function testAitoolsTranscription(
+  input: TestTranscriptionInput,
+  audio: Blob,
+): Promise<SttTestResult> {
+  const body = new FormData();
+  body.append("orgId", input.orgId);
+  body.append("appId", input.appId);
+  if (input.draft) {
+    body.append("modelId", input.draft.modelId);
+    if (input.draft.baseUrl) body.append("baseUrl", input.draft.baseUrl);
+    if (input.draft.apiKey) body.append("apiKey", input.draft.apiKey);
+  }
+  if (input.language) body.append("language", input.language);
+  body.append("file", audio, "take.wav");
+  return request<SttTestResult>(`${LIMITS_BASE}/test-transcription`, {
+    method: "POST",
+    body,
   });
 }

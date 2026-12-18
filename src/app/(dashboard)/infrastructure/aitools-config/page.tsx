@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
   CheckCircle2,
+  Captions,
   Edit2,
   Mic,
   Plus,
@@ -64,10 +65,11 @@ const SCOPE_LABEL: Record<CredentialScope, string> = {
   app: "App",
 };
 
-/** One tab per capability with an endpoint; STT, OCR, vision and embedding join here later. */
+/** One tab per capability with an endpoint; OCR, vision and embedding join here later. */
 const TABS: Array<{ key: AitoolsCapability; icon: typeof AudioLines }> = [
   { key: "tts", icon: AudioLines },
   { key: "vc", icon: Mic },
+  { key: "stt", icon: Captions },
 ];
 
 function errorText(error: unknown): string {
@@ -403,11 +405,17 @@ export default function AitoolsConfigPage() {
       label: "Koneksi",
       render: (_, row) => <ConnectionCell row={row as AitoolsModel} />,
     },
-    {
-      key: "voice",
-      label: capability === "vc" ? "Karakter" : "Suara",
-      render: (_, row) => <VoiceCell row={row as AitoolsModel} />,
-    },
+    ...(capability === "stt"
+      ? []
+      : [
+          {
+            key: "voice",
+            label: capability === "vc" ? "Karakter" : "Suara",
+            render: (_: unknown, row: unknown) => (
+              <VoiceCell row={row as AitoolsModel} />
+            ),
+          },
+        ]),
     {
       key: "isActive",
       label: "Status",
@@ -545,7 +553,9 @@ export default function AitoolsConfigPage() {
           description={
             capability === "vc"
               ? `${info.description}. Satu baris = model VC yang boleh dipakai di satu level (Default / Org / App). ★ = model default level itu. Karakter suaranya diatur tiap App sendiri.`
-              : `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu.`
+              : capability === "stt"
+                ? `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu. Bahasa & format dipilih App per permintaan.`
+                : `${info.description}. Satu baris = satu model di satu level, dengan koneksinya sendiri. ★ = model default level itu.`
           }
           columns={modelColumns}
           actions={addAction(() =>
@@ -559,7 +569,9 @@ export default function AitoolsConfigPage() {
             description:
               capability === "vc"
                 ? "Klik + lalu pilih model onnx/openvoice-v2-vc di level Default (semua App) atau di org / App tertentu."
-                : "Jalankan migration aitools-service: model Default disalin otomatis. Tambah model per level dari tombol +.",
+                : capability === "stt"
+                  ? "Klik + lalu pilih Groq (groq/whisper-large-v3-turbo, perlu API key) atau Internal (onnx/whisper-small) di level Default atau org / App tertentu."
+                  : "Jalankan migration aitools-service: model Default disalin otomatis. Tambah model per level dari tombol +.",
             icon: (
               <Wand2 className="w-12 h-12 text-[var(--text-secondary)] opacity-20" />
             ),

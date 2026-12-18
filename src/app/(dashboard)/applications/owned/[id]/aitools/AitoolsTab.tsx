@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   AudioLines,
+  Captions,
   CheckCircle2,
   Mic,
   Save,
@@ -19,6 +20,7 @@ import {
   type AppAitoolsSettings,
 } from "@/lib/aitools-app-api";
 import { useOrganizationPermissions } from "@/lib/use-organization-permissions";
+import AppSttSection from "./AppSttSection";
 import AppVcCharactersSection from "./AppVcCharactersSection";
 
 function errorText(error: unknown): string {
@@ -38,14 +40,17 @@ function formatNumber(value: number | null): string {
   return value === null ? "tanpa batas" : value.toLocaleString("id-ID");
 }
 
+type SubTab = "tts" | "vc" | "stt";
+
 /** Satu tab per kemampuan, sama dengan Infrastructure › AI Tools Config. */
 const SUB_TABS: Array<{
-  key: "tts" | "vc";
+  key: SubTab;
   label: string;
   icon: typeof AudioLines;
 }> = [
   { key: "tts", label: "Text to Speech", icon: AudioLines },
   { key: "vc", label: "Voice Conversion", icon: Mic },
+  { key: "stt", label: "Speech to Text", icon: Captions },
 ];
 
 const cardClass =
@@ -69,7 +74,7 @@ export default function AitoolsTab({
   const { hasOrgPermission } = useOrganizationPermissions();
   const canManage = hasOrgPermission(orgId, "aitools.settings.manage");
 
-  const [tab, setTab] = useState<"tts" | "vc">("tts");
+  const [tab, setTab] = useState<SubTab>("tts");
   const [settings, setSettings] = useState<AppAitoolsSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -368,6 +373,13 @@ export default function AitoolsTab({
 
       {tab === "tts" ? (
         ttsContent
+      ) : tab === "stt" ? (
+        <AppSttSection
+          scope={scope}
+          canManage={canManage}
+          cardClass={cardClass}
+          labelClass={labelClass}
+        />
       ) : (
         <AppVcCharactersSection
           scope={scope}

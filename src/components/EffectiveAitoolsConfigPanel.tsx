@@ -202,7 +202,9 @@ export default function EffectiveAitoolsConfigPanel({
                           : " · tanpa key"}
                       {model.capability === "vc"
                         ? ` · ${model.options.targets?.length ?? 0} karakter suara`
-                        : ` · suara ${model.options.defaultVoice ?? "bawaan"}`}
+                        : model.capability === "stt"
+                          ? ""
+                          : ` · suara ${model.options.defaultVoice ?? "bawaan"}`}
                     </span>
                   </li>
                 ))}

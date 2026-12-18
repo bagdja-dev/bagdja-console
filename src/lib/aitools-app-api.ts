@@ -205,3 +205,60 @@ export function testAppVcCharacter(
   body.append("file", recording, "take.wav");
   return request<AppVcTestResult>(scope, "/vc/test", { method: "POST", body });
 }
+
+// ── Speech to Text (gateway/src/transcription/dto/transcription.dto.ts) ────────────────────────────────────────
+
+/** Model STT App (sama dengan GET /v1/models capability stt; tanpa suara). */
+export interface AppSttModel extends Omit<AitoolsModel, "capability"> {
+  capability: "stt";
+}
+
+export interface AppSttUsage extends Omit<AitoolsUsageToday, "capability"> {
+  capability: "stt";
+}
+
+export interface AppSttOverview {
+  /** false = platform belum memberi model STT (API menjawab 503). */
+  configured: boolean;
+  models: AppSttModel[];
+  usage: AppSttUsage | null;
+}
+
+export interface TranscriptSegment {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface AppSttTestResult {
+  ok: boolean;
+  model: string | null;
+  latencyMs: number;
+  language: string | null;
+  durationMs: number | null;
+  /** Detik yang ditagih (stt_seconds, channel console). */
+  units: number | null;
+  text: string | null;
+  segments: TranscriptSegment[];
+  error: string | null;
+}
+
+export function getAppSttOverview(scope: AppScope): Promise<AppSttOverview> {
+  return request<AppSttOverview>(scope, "/stt");
+}
+
+/** Uji transkripsi; tidak menyimpan audio maupun teks. Kosongkan model/language = default model / deteksi bahasa. */
+export function testAppStt(
+  scope: AppScope,
+  input: { model?: string; language?: string },
+  recording: Blob,
+): Promise<AppSttTestResult> {
+  const body = new FormData();
+  if (input.model) body.append("model", input.model);
+  if (input.language) body.append("language", input.language);
+  body.append("file", recording, "take.wav");
+  return request<AppSttTestResult>(scope, "/stt/test", {
+    method: "POST",
+    body,
+  });
+}

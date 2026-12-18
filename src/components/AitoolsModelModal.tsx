@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  Captions,
   CheckCircle2,
   FlaskConical,
   Save,
@@ -13,13 +14,20 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { FancySelect, type FancySelectOption } from "@/ui/fancy-select";
 import { useAitoolsLevelOptions } from "@/components/useAitoolsLevelOptions";
+import AudioRecorderInput from "@/components/AudioRecorderInput";
+import type { WavRecording } from "@/lib/audio-wav";
 import {
   CAPABILITY_INFO,
   INTERNAL_MODEL_PREFIX,
   SPEECH_FORMATS,
+  STT_PROVIDER_PRESETS,
   TTS_PROVIDER_PRESETS,
+  type ProviderPreset,
+  type ProviderPresetKey,
   getAitoolsEngineModels,
   testAitoolsSpeech,
+  testAitoolsTranscription,
+  type SttTestResult,
   type AitoolsCapability,
   type AitoolsEngineModel,
   type AitoolsModel,
@@ -30,15 +38,29 @@ import {
   type TtsOptionsInput,
 } from "@/lib/aitools-configurations-api";
 
-type PresetKey = keyof typeof TTS_PROVIDER_PRESETS;
+type PresetKey = ProviderPresetKey;
+type Presets = Partial<Record<PresetKey, ProviderPreset>>;
 
-const PRESET_OPTIONS: FancySelectOption[] = (
-  Object.keys(TTS_PROVIDER_PRESETS) as PresetKey[]
-).map((value) => ({
-  value,
-  label: TTS_PROVIDER_PRESETS[value].label,
-  description: TTS_PROVIDER_PRESETS[value].description,
-}));
+const CUSTOM_PRESET: ProviderPreset = {
+  label: "Custom",
+  baseUrl: "",
+  description: "",
+  models: [],
+  voices: [],
+};
+
+/** Provider yang ditawarkan per capability (vc: engine internal saja, pilihan provider disembunyikan). */
+function presetsFor(capability: AitoolsCapability): Presets {
+  return capability === "stt" ? STT_PROVIDER_PRESETS : TTS_PROVIDER_PRESETS;
+}
+
+function presetOptions(presets: Presets): FancySelectOption[] {
+  return (Object.keys(presets) as PresetKey[]).map((value) => ({
+    value,
+    label: presets[value]?.label ?? value,
+    description: presets[value]?.description,
+  }));
+}
 
 const FORMAT_OPTIONS: FancySelectOption[] = [
   { value: "", label: "Bawaan (wav)", description: "Durasi audio pasti" },
@@ -80,9 +102,9 @@ const EMPTY_VC_FORM: Form = {
 
 const EMPTY_FORM: Form = {
   preset: "openai",
-  modelId: TTS_PROVIDER_PRESETS.openai.models[0],
+  modelId: TTS_PROVIDER_PRESETS.openai?.models[0] ?? "",
   label: "",
-  baseUrl: TTS_PROVIDER_PRESETS.openai.baseUrl,
+  baseUrl: TTS_PROVIDER_PRESETS.openai?.baseUrl ?? "",
   apiKey: "",
   clearApiKey: false,
   defaultVoice: "",
@@ -90,6 +112,14 @@ const EMPTY_FORM: Form = {
   defaultFormat: "",
   isDefault: false,
   isActive: true,
+};
+
+/** STT: Groq Whisper sebagai titik awal (perlu API key Groq). */
+const EMPTY_STT_FORM: Form = {
+  ...EMPTY_FORM,
+  preset: "groq",
+  modelId: STT_PROVIDER_PRESETS.groq?.models[0] ?? "",
+  baseUrl: STT_PROVIDER_PRESETS.groq?.baseUrl ?? "",
 };
 
 export type AitoolsModelSubmit = {
@@ -107,6 +137,15 @@ interface AitoolsModelModalProps {
   onSubmit: (submit: AitoolsModelSubmit) => Promise<void>;
 }
 
+/** Rekaman uji: WAV 22,05 kHz mono ≈ 2,6 MB per menit, jauh di bawah batas unggah 25 MB. */
+const STT_TEST_MAX_SEC = 300;
+const STT_LANGUAGE_PATTERN = /^[a-z]{2,3}$/;
+
+function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
 function errorText(error: unknown): string {
   if (error && typeof error === "object" && "message" in error)
     return String((error as { message: unknown }).message);
@@ -122,6 +161,7 @@ function splitList(value: string): string[] {
 
 function presetOf(modelId: string): PresetKey {
   if (modelId.startsWith(`${INTERNAL_MODEL_PREFIX}/`)) return "internal";
+  if (modelId.startsWith("groq/")) return "groq";
   return modelId.startsWith("openai/") ? "openai" : "custom";
 }
 
@@ -171,26 +211,44 @@ export default function AitoolsModelModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<SpeechTestResult | null>(null);
+  const [sttAudio, setSttAudio] = useState<WavRecording | null>(null);
+  const [sttLanguage, setSttLanguage] = useState("id");
+  const [sttResult, setSttResult] = useState<SttTestResult | null>(null);
   const [engineModels, setEngineModels] = useState<AitoolsEngineModel[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const isDefaultLevel = orgId === "default" && appId === "default";
   const isEdit = mode === "edit";
   const isVc = capability === "vc";
+  const isStt = capability === "stt";
+  /** Opsi suara + uji suara: hanya tts (vc = karakter milik App, stt = tanpa suara). */
+  const hasVoices = !isVc && !isStt;
+  const presets = presetsFor(capability);
   const info = CAPABILITY_INFO[capability];
 
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
     setTestResult(null);
+    setSttAudio(null);
+    setSttLanguage("id");
+    setSttResult(null);
     const row = isEdit ? model : null;
     setOrgId(row?.orgId ?? "default");
     setAppId(row?.appId ?? "default");
-    setForm(row ? formOf(row) : isVc ? EMPTY_VC_FORM : EMPTY_FORM);
+    setForm(
+      row
+        ? formOf(row)
+        : isVc
+          ? EMPTY_VC_FORM
+          : isStt
+            ? EMPTY_STT_FORM
+            : EMPTY_FORM,
+    );
     setTestText("");
     setTestVoice("");
     setTestInstructions("");
-  }, [isOpen, model, isEdit, isVc]);
+  }, [isOpen, model, isEdit, isVc, isStt]);
 
   // Engine models (onnx/…) to pick from; an unreachable engine just leaves the list empty.
   useEffect(() => {
@@ -221,7 +279,7 @@ export default function AitoolsModelModal({
   const { orgOptions, appOptions, orgsLoading, appsLoading } =
     useAitoolsLevelOptions(isOpen, isEdit, orgId);
 
-  const preset = TTS_PROVIDER_PRESETS[form.preset];
+  const preset = presets[form.preset] ?? CUSTOM_PRESET;
   const isInternal = form.preset === "internal";
   const modelId = form.modelId.trim();
   const engineModel = engineModels.find((m) => m.modelId === modelId);
@@ -239,7 +297,7 @@ export default function AitoolsModelModal({
             value: m.modelId,
             label: m.modelId,
             description: [
-              isVc ? null : `${m.voices.length} suara`,
+              hasVoices ? `${m.voices.length} suara` : null,
               m.license,
               m.commercialUse ? null : "non-komersial",
               m.available ? null : "belum siap",
@@ -256,7 +314,7 @@ export default function AitoolsModelModal({
     setForm((prev) => ({ ...prev, [key]: value }));
 
   const choosePreset = (key: PresetKey) => {
-    const next = TTS_PROVIDER_PRESETS[key];
+    const next = presets[key] ?? CUSTOM_PRESET;
     // Internal: start from the first engine model that is ready, with its own voice and format.
     const firstEngine =
       key === "internal"
@@ -298,6 +356,42 @@ export default function AitoolsModelModal({
           ? `Model internal harus diawali ${INTERNAL_MODEL_PREFIX}/`
           : `Prefix ${INTERNAL_MODEL_PREFIX}/ hanya untuk model internal`,
       );
+    }
+  };
+
+  /** STT: transkripsi audio unggahan/rekaman dengan isian form ini, tanpa menyimpan. */
+  const handleSttTest = async () => {
+    if (!sttAudio) return;
+    setError(null);
+    setSttResult(null);
+    setIsTesting(true);
+    try {
+      checkModelId();
+      const language = sttLanguage.trim().toLowerCase();
+      if (language && !STT_LANGUAGE_PATTERN.test(language)) {
+        throw new Error('Bahasa = kode ISO 639-1, mis. "id" atau "en"');
+      }
+      setSttResult(
+        await testAitoolsTranscription(
+          {
+            orgId,
+            appId,
+            draft: {
+              modelId,
+              ...(isInternal ? {} : { baseUrl: form.baseUrl.trim() }),
+              ...(!isInternal && form.apiKey.trim()
+                ? { apiKey: form.apiKey.trim() }
+                : {}),
+            },
+            ...(language ? { language } : {}),
+          },
+          sttAudio.blob,
+        ),
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setIsTesting(false);
     }
   };
 
@@ -351,7 +445,8 @@ export default function AitoolsModelModal({
             : {}),
           ...(form.clearApiKey ? { clearApiKey: true } : {}),
           // VC: options berisi karakter milik App; infra tidak pernah menimpanya.
-          ...(isVc ? {} : { options: optionsOf(form) }),
+          // stt: tanpa options (bahasa & format dikirim App per permintaan).
+          ...(hasVoices ? { options: optionsOf(form) } : {}),
           isDefault: form.isDefault,
           isActive: form.isActive,
         },
@@ -433,7 +528,7 @@ export default function AitoolsModelModal({
                   value={form.preset}
                   onChange={(value) => choosePreset(value as PresetKey)}
                   disabled={busy || isEdit}
-                  options={PRESET_OPTIONS}
+                  options={presetOptions(presets)}
                 />
               )}
               {modelOptions ? (
@@ -454,9 +549,13 @@ export default function AitoolsModelModal({
                   helpText={
                     isVc
                       ? "Dijalankan engine aitools. Karakter suaranya diatur App sendiri (Applications › App › AI Tools › Voice Conversion)."
-                      : isInternal
-                        ? "Dijalankan engine aitools; tanpa base URL / API key"
-                        : undefined
+                      : isStt && isInternal
+                        ? "Dijalankan engine aitools di CPU: whisper-small ±1 GB RAM, turbo ±1,6 GB."
+                        : isStt
+                          ? "Provider OpenAI-compatible yang mendukung verbose_json."
+                          : isInternal
+                            ? "Dijalankan engine aitools; tanpa base URL / API key"
+                            : undefined
                   }
                 />
               ) : (
@@ -575,7 +674,7 @@ export default function AitoolsModelModal({
           </section>
 
           {/* Voice options */}
-          {!isVc && (
+          {hasVoices && (
             <section className="rounded-lg border border-[var(--border-default)] p-4">
               <div className={fieldsClass}>
                 <Input
@@ -621,7 +720,7 @@ export default function AitoolsModelModal({
           )}
 
           {/* Voice test */}
-          {!isVc && (
+          {hasVoices && (
             <section className="rounded-lg border border-[var(--border-default)] p-4 space-y-3">
               <p className="text-sm font-medium text-[var(--text-primary)]">
                 Uji suara
@@ -697,6 +796,86 @@ export default function AitoolsModelModal({
             </section>
           )}
 
+          {/* Transcription test */}
+          {isStt && (
+            <section className="rounded-lg border border-[var(--border-default)] p-4 space-y-3">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                Uji transkripsi
+              </p>
+              <AudioRecorderInput
+                label="Audio"
+                description={`Rekam atau unggah wav, mp3, m4a, ogg, webm (maks. ${STT_TEST_MAX_SEC / 60} menit di sini).`}
+                value={sttAudio}
+                onChange={(value) => {
+                  setSttAudio(value);
+                  setSttResult(null);
+                }}
+                disabled={busy}
+                maxSec={STT_TEST_MAX_SEC}
+              />
+              <Input
+                label="Bahasa"
+                value={sttLanguage}
+                onChange={(e) => setSttLanguage(e.target.value)}
+                disabled={busy}
+                maxLength={3}
+                placeholder="id"
+                helpText="Kode ISO 639-1 (id, en, jv). Kosong = deteksi otomatis."
+              />
+              <p className="text-xs text-[var(--text-secondary)]">
+                Menguji isian form ini tanpa menyimpan (API key kosong = key
+                tersimpan di baris ini). Audio dan teks tidak disimpan;
+                pemakaian tercatat sebagai channel console.
+              </p>
+              {sttResult && (
+                <div
+                  className={`rounded-lg border p-3 text-sm ${sttResult.ok ? "border-green-500/30 bg-green-500/5" : "border-red-500/30 bg-red-500/5"}`}
+                >
+                  <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text-primary)]">
+                    {sttResult.ok ? (
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    ) : (
+                      <XCircle className="h-4 w-4 text-red-600" />
+                    )}
+                    {sttResult.ok ? "Berhasil" : "Gagal"} ·{" "}
+                    {sttResult.latencyMs} ms
+                  </div>
+                  {sttResult.model && (
+                    <p className="mt-1 font-mono text-xs text-[var(--text-secondary)] break-all">
+                      {sttResult.model}
+                      {sttResult.ok &&
+                        ` · bahasa ${sttResult.language ?? "?"} · ${sttResult.units} detik`}
+                    </p>
+                  )}
+                  {sttResult.ok && (
+                    <p className="mt-2 whitespace-pre-wrap text-[var(--text-primary)]">
+                      {sttResult.text || "(tidak ada ucapan terdeteksi)"}
+                    </p>
+                  )}
+                  {sttResult.ok && sttResult.segments.length > 0 && (
+                    <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto border-t border-[var(--border-default)] pt-2 text-xs">
+                      {sttResult.segments.map((segment, index) => (
+                        <li key={index} className="flex gap-3">
+                          <span className="shrink-0 font-mono text-[var(--text-secondary)]">
+                            {clock(segment.startMs)}–{clock(segment.endMs)}
+                          </span>
+                          <span className="text-[var(--text-primary)]">
+                            {segment.text}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {sttResult.error && (
+                    <p className="mt-1 text-xs text-red-600 break-words">
+                      {sttResult.error}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           {error && (
             <p className="rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-600 break-words">
               {error}
@@ -704,9 +883,25 @@ export default function AitoolsModelModal({
           )}
 
           <div
-            className={`pt-4 border-t border-[var(--border-default)] flex flex-col-reverse sm:flex-row gap-3 ${isVc ? "sm:justify-end" : "sm:justify-between"}`}
+            className={`pt-4 border-t border-[var(--border-default)] flex flex-col-reverse sm:flex-row gap-3 ${hasVoices || isStt ? "sm:justify-between" : "sm:justify-end"}`}
           >
-            {!isVc && (
+            {isStt && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleSttTest}
+                disabled={busy || !sttAudio}
+                className="flex items-center justify-center gap-2"
+              >
+                {isTesting ? (
+                  <FlaskConical className="h-4 w-4" />
+                ) : (
+                  <Captions className="h-4 w-4" />
+                )}
+                {isTesting ? "Mentranskripsi…" : "Uji transkripsi"}
+              </Button>
+            )}
+            {hasVoices && (
               <Button
                 type="button"
                 variant="outline"
