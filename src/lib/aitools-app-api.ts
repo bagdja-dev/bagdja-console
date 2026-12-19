@@ -171,6 +171,29 @@ function characterPath(name: string, modelId: string, suffix = ""): string {
   return `/vc/characters/${encodeURIComponent(name)}${suffix}?modelId=${encodeURIComponent(modelId)}`;
 }
 
+/**
+ * Ubah karakter milik App (PATCH …/vc/characters/:name): nama, nama tampilan (kosong = hapus), default, dan
+ * contoh suara baru (opsional; bila ada, ditagih seperti tambah karakter). Model tidak bisa diganti.
+ */
+export function updateAppVcCharacter(
+  scope: AppScope,
+  character: Pick<AppVcCharacter, "name" | "modelId">,
+  input: { newName?: string; label?: string; makeDefault?: boolean },
+  recording: Blob | null,
+): Promise<AppVcLibrary> {
+  const body = new FormData();
+  if (input.newName && input.newName !== character.name)
+    body.append("newName", input.newName);
+  if (input.label !== undefined) body.append("label", input.label);
+  if (input.makeDefault) body.append("makeDefault", "true");
+  if (recording) body.append("file", recording, "reference.wav");
+  return request<AppVcLibrary>(
+    scope,
+    characterPath(character.name, character.modelId),
+    { method: "PATCH", body },
+  );
+}
+
 export function setAppVcDefaultCharacter(
   scope: AppScope,
   character: Pick<AppVcCharacter, "name" | "modelId">,

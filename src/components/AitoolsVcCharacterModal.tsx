@@ -27,11 +27,24 @@ export interface VcModelChoice {
   isDefault?: boolean;
 }
 
+/** Karakter yang diedit (mode edit): model tetap, contoh suara opsional. */
+export interface VcCharacterEditing {
+  name: string;
+  label: string | null;
+  modelId: string;
+  isDefault: boolean;
+}
+
 interface AitoolsVcCharacterModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Membuat sidik suara lalu menyimpan karakter; error dilempar agar tampil di form. */
-  onSubmit: (input: VcCharacterInput, reference: Blob) => Promise<void>;
+  /**
+   * Membuat sidik suara lalu menyimpan karakter; error dilempar agar tampil di form. Mode edit: reference null =
+   * suara tetap (hanya nama/default yang berubah).
+   */
+  onSubmit: (input: VcCharacterInput, reference: Blob | null) => Promise<void>;
+  /** Isi = mode edit karakter ini. */
+  editing?: VcCharacterEditing | null;
   /** Model yang boleh dipilih: model VC yang diberikan platform ke App ini. */
   models: VcModelChoice[];
 }
@@ -62,6 +75,7 @@ export default function AitoolsVcCharacterModal({
   onClose,
   onSubmit,
   models,
+  editing = null,
 }: AitoolsVcCharacterModalProps) {
   const [modelId, setModelId] = useState("");
   const [label, setLabel] = useState("");
@@ -73,22 +87,34 @@ export default function AitoolsVcCharacterModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setLabel("");
-    setName("");
-    setMakeDefault(false);
+    setLabel(editing?.label ?? "");
+    setName(editing?.name ?? "");
+    setMakeDefault(editing?.isDefault ?? false);
     setReference(null);
     setError(null);
-  }, [isOpen]);
+    if (editing) setModelId(editing.modelId);
+  }, [isOpen, editing]);
 
-  // Pilih model default App bila pilihan sekarang tidak ada di daftar.
-  const fallbackModel = !models.some((m) => m.modelId === modelId)
-    ? ((models.find((m) => m.isDefault) ?? models[0])?.modelId ?? "")
-    : null;
+  // Pilih model default App bila pilihan sekarang tidak ada di daftar (mode tambah saja).
+  const fallbackModel =
+    !editing && !models.some((m) => m.modelId === modelId)
+      ? ((models.find((m) => m.isDefault) ?? models[0])?.modelId ?? "")
+      : null;
   useEffect(() => {
     if (isOpen && fallbackModel !== null) setModelId(fallbackModel);
   }, [isOpen, fallbackModel]);
 
-  const modelOptions: FancySelectOption[] = models.map((m) => ({
+  const modelOptions: FancySelectOption[] = (
+    editing && !models.some((m) => m.modelId === editing.modelId)
+      ? [
+          ...models,
+          {
+            modelId: editing.modelId,
+            description: "tidak lagi diberikan ke App",
+          },
+        ]
+      : models
+  ).map((m) => ({
     value: m.modelId,
     label: m.modelId,
     description: m.description,
@@ -102,9 +128,17 @@ export default function AitoolsVcCharacterModal({
     return null;
   })();
 
+  const renamed = Boolean(editing && name.trim() !== editing.name);
+  const changed =
+    !editing ||
+    renamed ||
+    (label.trim() || null) !== editing.label ||
+    (makeDefault && !editing.isDefault) ||
+    Boolean(reference);
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!reference || nameProblem || !modelId) return;
+    if ((!editing && !reference) || nameProblem || !modelId || !changed) return;
     setError(null);
     setIsSaving(true);
     try {
@@ -115,7 +149,7 @@ export default function AitoolsVcCharacterModal({
           label: label.trim() || null,
           makeDefault,
         },
-        reference.blob,
+        reference?.blob ?? null,
       );
       onClose();
     } catch (e) {
@@ -134,7 +168,7 @@ export default function AitoolsVcCharacterModal({
       <div className="bg-[var(--bg-surface)] rounded-lg border border-[var(--border-default)] w-full max-w-2xl max-h-[92vh] overflow-y-auto m-2 sm:m-4">
         <div className="sticky top-0 z-10 bg-[var(--bg-surface)] border-b border-[var(--border-default)] px-4 sm:px-6 py-4 flex items-center justify-between">
           <h2 className="text-lg sm:text-xl font-semibold text-[var(--text-primary)]">
-            Tambah karakter suara
+            {editing ? "Edit karakter suara" : "Tambah karakter suara"}
           </h2>
           <button
             type="button"
@@ -151,12 +185,16 @@ export default function AitoolsVcCharacterModal({
             label="Model"
             value={modelId}
             onChange={setModelId}
-            disabled={isSaving || modelOptions.length === 0}
+            disabled={isSaving || modelOptions.length === 0 || Boolean(editing)}
             options={modelOptions}
             placeholder={
               models.length === 0 ? "Belum ada model VC" : "Pilih model"
             }
-            helpText="Model VC yang diberikan platform ke App ini. Karakter terikat ke model yang membuatnya."
+            helpText={
+              editing
+                ? "Model tidak bisa diganti: sidik suara terikat ke model yang membuatnya. Untuk model lain, tambah karakter baru."
+                : "Model VC yang diberikan platform ke App ini. Karakter terikat ke model yang membuatnya."
+            }
           />
 
           <div className={fieldsClass}>
@@ -165,7 +203,8 @@ export default function AitoolsVcCharacterModal({
               value={label}
               onChange={(e) => {
                 const next = e.target.value;
-                if (!name || name === slugOf(label)) setName(slugOf(next));
+                if (!editing && (!name || name === slugOf(label)))
+                  setName(slugOf(next));
                 setLabel(next);
               }}
               disabled={isSaving}
@@ -182,9 +221,21 @@ export default function AitoolsVcCharacterModal({
             />
           </div>
 
+          {renamed && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700">
+              Nama diganti: App yang masih mengirim voice=
+              <code className="font-mono">{editing?.name}</code> akan mendapat
+              VOICE_NOT_AVAILABLE sampai diperbarui ke nama baru.
+            </p>
+          )}
+
           <AudioRecorderInput
-            label="Contoh suara karakter"
-            description="10–30 detik satu orang bicara, isinya bebas, jelas, tanpa musik. Hanya suara orang yang sudah memberi izin, atau suara sintetis yang lisensinya membolehkan (mis. hasil uji tab TTS)."
+            label={
+              editing
+                ? "Ganti contoh suara (opsional)"
+                : "Contoh suara karakter"
+            }
+            description={`${editing ? "Kosongkan untuk tetap memakai suara sekarang. " : ""}10–30 detik satu orang bicara, isinya bebas, jelas, tanpa musik. Hanya suara orang yang sudah memberi izin, atau suara sintetis yang lisensinya membolehkan (mis. hasil uji tab TTS).`}
             value={reference}
             onChange={setReference}
             disabled={isSaving}
@@ -195,7 +246,7 @@ export default function AitoolsVcCharacterModal({
             <input
               type="checkbox"
               checked={makeDefault}
-              disabled={isSaving}
+              disabled={isSaving || Boolean(editing?.isDefault)}
               onChange={(e) => setMakeDefault(e.target.checked)}
               className="mt-0.5 h-4 w-4 accent-[var(--action-primary)]"
             />
@@ -226,7 +277,11 @@ export default function AitoolsVcCharacterModal({
             <Button
               type="submit"
               disabled={
-                isSaving || !reference || Boolean(nameProblem) || !modelId
+                isSaving ||
+                (!editing && !reference) ||
+                Boolean(nameProblem) ||
+                !modelId ||
+                !changed
               }
               className="flex items-center justify-center gap-2"
             >
@@ -235,7 +290,11 @@ export default function AitoolsVcCharacterModal({
               ) : (
                 <Save className="h-4 w-4" />
               )}
-              {isSaving ? "Menyimpan…" : "Simpan karakter"}
+              {isSaving
+                ? "Menyimpan…"
+                : editing
+                  ? "Simpan perubahan"
+                  : "Simpan karakter"}
             </Button>
           </div>
         </form>
