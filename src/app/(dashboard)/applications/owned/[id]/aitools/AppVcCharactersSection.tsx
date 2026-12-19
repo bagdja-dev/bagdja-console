@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Mic, Plus, Star, Trash2, Wand2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Mic,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  Wand2,
+} from "lucide-react";
 import type { AlertType } from "@/components/AlertModal";
 import AitoolsVcCharacterModal, {
   type VcCharacterInput,
@@ -19,6 +27,7 @@ import {
   removeAppVcCharacter,
   setAppVcDefaultCharacter,
   testAppVcCharacter,
+  updateAppVcCharacter,
   type AppVcCharacter,
   type AppVcLibrary,
 } from "@/lib/aitools-app-api";
@@ -58,6 +67,7 @@ export default function AppVcCharactersSection({
   const [library, setLibrary] = useState<AppVcLibrary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [editing, setEditing] = useState<AppVcCharacter | null>(null);
   const [testing, setTesting] = useState<AppVcCharacter | null>(null);
   const [removing, setRemoving] = useState<AppVcCharacter | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,7 +114,33 @@ export default function AppVcCharactersSection({
     [testing, scope],
   );
 
-  const handleAdd = async (input: VcCharacterInput, reference: Blob) => {
+  const handleEdit = async (
+    input: VcCharacterInput,
+    reference: Blob | null,
+  ) => {
+    if (!editing) return;
+    const next = await updateAppVcCharacter(
+      scope,
+      editing,
+      {
+        newName: input.name,
+        label: input.label ?? "",
+        makeDefault: input.makeDefault && !editing.isDefault,
+      },
+      reference,
+    );
+    setLibrary(next);
+    notify(
+      "success",
+      "Karakter diperbarui",
+      input.name !== editing.name
+        ? `Sekarang dipakai dengan voice=${input.name}; voice=${editing.name} tidak berlaku lagi (paling lambat 60 detik).`
+        : `${input.label ?? input.name} tersimpan${reference ? " dengan contoh suara baru" : ""} (paling lambat 60 detik).`,
+    );
+  };
+
+  const handleAdd = async (input: VcCharacterInput, reference: Blob | null) => {
+    if (!reference) return;
     const next = await addAppVcCharacter(
       scope,
       {
@@ -244,6 +280,16 @@ export default function AppVcCharactersSection({
                         <>
                           <button
                             type="button"
+                            onClick={() => setEditing(character)}
+                            disabled={busy}
+                            className={`${iconButton} hover:bg-primary/10 hover:text-primary`}
+                            title="Edit karakter"
+                            aria-label={`Edit karakter ${character.label ?? character.name}`}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => void handleDefault(character)}
                             disabled={busy || character.isDefault}
                             className={`${iconButton} hover:bg-amber-500/10`}
@@ -288,6 +334,14 @@ export default function AppVcCharactersSection({
         onClose={() => setAddOpen(false)}
         onSubmit={handleAdd}
         models={modelChoices}
+      />
+
+      <AitoolsVcCharacterModal
+        isOpen={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        onSubmit={handleEdit}
+        models={modelChoices}
+        editing={editing}
       />
 
       <AitoolsVcTestModal
